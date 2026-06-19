@@ -1,0 +1,16 @@
+<Window x:Class="EcologiaIntegral.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:blazor="clr-namespace:Microsoft.AspNetCore.Components.WebView.Wpf;assembly=Microsoft.AspNetCore.Components.WebView.Wpf"
+        Title="Ecología Integral — Sistema de Gestión"
+        Height="750" Width="1200"
+        MinHeight="600" MinWidth="900"
+        WindowStartupLocation="CenterScreen"
+        Background="#0f172a">
+
+    <Grid>
+        <blazor:BlazorWebView x:Name="blazorWebView"
+                              HostPage="wwwroot/index.html"
+                              Services="{DynamicResource Services}" />
+    </Grid>
+</Window>

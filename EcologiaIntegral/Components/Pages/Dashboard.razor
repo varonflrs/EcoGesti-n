@@ -1,0 +1,132 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="page-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Dashboard</h1>
+            <p class="page-subtitle">Bienvenido, @Session.UsuarioActual?.Nombre — @DateTime.Now.ToString("dddd, dd MMMM yyyy")</p>
+        </div>
+        <button class="btn-refresh" @onclick="LoadData" id="btn-refresh-dashboard" title="Actualizar">🔄 Actualizar</button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-screen"><div class="spinner-lg"></div><p>Cargando estadísticas...</p></div>
+    }
+    else
+    {
+        <!-- Tarjetas de estadísticas -->
+        <div class="stats-grid">
+            <div class="stat-card stat-total">
+                <div class="stat-icon">📁</div>
+                <div class="stat-info">
+                    <span class="stat-number">@_stats.GetValueOrDefault("Total", 0)</span>
+                    <span class="stat-label">Total Requerimientos</span>
+                </div>
+            </div>
+            <div class="stat-card stat-pendiente">
+                <div class="stat-icon">🕐</div>
+                <div class="stat-info">
+                    <span class="stat-number">@_stats.GetValueOrDefault("Pendiente", 0)</span>
+                    <span class="stat-label">Pendientes</span>
+                </div>
+            </div>
+            <div class="stat-card stat-proceso">
+                <div class="stat-icon">⚙️</div>
+                <div class="stat-info">
+                    <span class="stat-number">@_stats.GetValueOrDefault("En Proceso", 0)</span>
+                    <span class="stat-label">En Proceso</span>
+                </div>
+            </div>
+            <div class="stat-card stat-resuelto">
+                <div class="stat-icon">✅</div>
+                <div class="stat-info">
+                    <span class="stat-number">@_stats.GetValueOrDefault("Resuelto", 0)</span>
+                    <span class="stat-label">Resueltos</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Barra de progreso general -->
+        <div class="progress-section">
+            <div class="progress-header">
+                <span>Progreso General de Resolución</span>
+                <span class="progress-pct">@_porcentaje.ToString("0.0")%</span>
+            </div>
+            <div class="progress-bar-bg">
+                <div class="progress-bar-fill" style="@($"width: {_porcentaje:0.0}%")"></div>
+            </div>
+        </div>
+
+        <!-- Requerimientos recientes -->
+        <div class="section-card">
+            <h2 class="section-title">📋 Requerimientos Recientes</h2>
+            @if (_recientes.Count == 0)
+            {
+                <div class="empty-state">
+                    <span>📭</span>
+                    <p>No hay requerimientos registrados aún.</p>
+                </div>
+            }
+            else
+            {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Título</th>
+                            <th>Categoría</th>
+                            <th>Prioridad</th>
+                            <th>Estado</th>
+                            <th>Fecha</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _recientes)
+                        {
+                            <tr>
+                                <td><code>@r.IdRequerimiento</code></td>
+                                <td>@r.Titulo</td>
+                                <td><span class="badge badge-cat">@r.Categoria</span></td>
+                                <td><span class="badge badge-prio-@r.Prioridad.ToLower()">@r.Prioridad</span></td>
+                                <td><span class="badge badge-estado-@r.Estado.Replace(" ", "").ToLower()">@r.Estado</span></td>
+                                <td>@r.FechaRequerimiento.ToString("dd/MM/yy HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private Dictionary<string, int> _stats = new();
+    private List<Requerimiento> _recientes = new();
+    private bool _loading = true;
+    private double _porcentaje = 0;
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task LoadData()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            _stats = await DbService.GetDashboardStatsAsync();
+            _recientes = await DbService.GetAllRequerimientosAsync();
+            if (_recientes.Count > 5) _recientes = _recientes.Take(5).ToList();
+            int total = _stats.GetValueOrDefault("Total", 1);
+            int resueltos = _stats.GetValueOrDefault("Resuelto", 0);
+            _porcentaje = total > 0 ? (double)resueltos / total * 100 : 0;
+        }
+        catch { }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+}

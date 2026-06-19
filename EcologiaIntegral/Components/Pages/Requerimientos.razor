@@ -1,0 +1,214 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="page-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Requerimientos</h1>
+            <p class="page-subtitle">Listado completo de incidencias registradas</p>
+        </div>
+    </div>
+
+    <!-- Filtros -->
+    <div class="filters-bar">
+        <select @onchange="OnFiltroEstadoChange" id="filtro-estado" class="filter-select">
+            <option value="">— Todos los estados —</option>
+            <option value="Pendiente">🕐 Pendiente</option>
+            <option value="En Proceso">⚙️ En Proceso</option>
+            <option value="Resuelto">✅ Resuelto</option>
+            <option value="Cancelado">❌ Cancelado</option>
+        </select>
+
+        <select @onchange="OnFiltroCategoriaChange" id="filtro-categoria" class="filter-select">
+            <option value="">— Todas las categorías —</option>
+            <option value="Infraestructura">Infraestructura</option>
+            <option value="Mantenimiento">Mantenimiento</option>
+            <option value="Limpieza">Limpieza</option>
+            <option value="Cocina">Cocina</option>
+            <option value="Suministros">Suministros</option>
+            <option value="Otros">Otros</option>
+        </select>
+
+        <select @onchange="OnFiltroPrioridadChange" id="filtro-prioridad" class="filter-select">
+            <option value="">— Toda prioridad —</option>
+            <option value="Alta">🔴 Alta</option>
+            <option value="Media">🟡 Media</option>
+            <option value="Baja">🟢 Baja</option>
+        </select>
+
+        <button class="btn-secondary" @onclick="LimpiarFiltros" id="btn-limpiar-filtros">Limpiar</button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-screen"><div class="spinner-lg"></div></div>
+    }
+    else if (_lista.Count == 0)
+    {
+        <div class="empty-state">
+            <span>📭</span>
+            <p>No se encontraron requerimientos con los filtros seleccionados.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrapper">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Título</th>
+                        <th>Categoría</th>
+                        <th>Prioridad</th>
+                        <th>Estado</th>
+                        <th>Creado por</th>
+                        <th>Fecha</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _lista)
+                    {
+                        <tr class="@(_seleccionado?.IdRequerimiento == r.IdRequerimiento ? "row-selected" : "")"
+                            @onclick="() => Seleccionar(r)">
+                            <td><code>@r.IdRequerimiento</code></td>
+                            <td class="td-titulo">@r.Titulo</td>
+                            <td><span class="badge badge-cat">@r.Categoria</span></td>
+                            <td><span class="badge badge-prio-@r.Prioridad.ToLower()">@r.Prioridad</span></td>
+                            <td><span class="badge badge-estado-@r.Estado.Replace(" ","").ToLower()">@r.Estado</span></td>
+                            <td>@r.CreadorNombre</td>
+                            <td>@r.FechaRequerimiento.ToString("dd/MM/yy")</td>
+                            <td>
+                                <button class="btn-icon" @onclick:stopPropagation="true"
+                                        @onclick="() => Seleccionar(r)" id="btn-ver-@r.IdRequerimiento">👁 Ver</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <p class="table-count">@_lista.Count requerimiento(s) encontrado(s)</p>
+    }
+</div>
+
+<!-- Panel lateral de detalle -->
+@if (_seleccionado != null)
+{
+    <div class="detail-overlay" @onclick="() => _seleccionado = null">
+        <div class="detail-panel" @onclick:stopPropagation="true">
+            <div class="detail-header">
+                <h2>@_seleccionado.Titulo</h2>
+                <button class="btn-close" @onclick="() => _seleccionado = null" id="btn-cerrar-detalle">✕</button>
+            </div>
+
+            <div class="detail-body">
+                <div class="detail-meta">
+                    <span class="badge badge-prio-@_seleccionado.Prioridad.ToLower()">@_seleccionado.Prioridad</span>
+                    <span class="badge badge-estado-@_seleccionado.Estado.Replace(" ","").ToLower()">@_seleccionado.Estado</span>
+                    <span class="badge badge-cat">@_seleccionado.Categoria</span>
+                </div>
+
+                <div class="detail-row"><strong>ID:</strong> @_seleccionado.IdRequerimiento</div>
+                <div class="detail-row"><strong>Ubicación:</strong> @_seleccionado.Ubicacion</div>
+                <div class="detail-row"><strong>Descripción:</strong></div>
+                <div class="detail-desc">@_seleccionado.Descripcion</div>
+                <div class="detail-row"><strong>Registrado por:</strong> @_seleccionado.CreadorNombre</div>
+                <div class="detail-row"><strong>Fecha:</strong> @_seleccionado.FechaRequerimiento.ToString("dd/MM/yyyy HH:mm")</div>
+
+                <!-- Historial de seguimiento -->
+                @if (_seguimientos.Count > 0)
+                {
+                    <h3 class="detail-section-title">📌 Historial de Seguimiento</h3>
+                    <div class="timeline">
+                        @foreach (var s in _seguimientos)
+                        {
+                            <div class="timeline-item">
+                                <div class="timeline-dot"></div>
+                                <div class="timeline-content">
+                                    <strong>@s.AsignadoNombre</strong>
+                                    <span class="badge badge-estado-@s.EstadoAsignacion.Replace(" ","").ToLower()">@s.EstadoAsignacion</span>
+                                    <p>@s.Observacion</p>
+                                    <small>@s.FechaAsignacion.ToString("dd/MM/yyyy HH:mm")</small>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+
+                <!-- Evidencias -->
+                @if (_evidencias.Count > 0)
+                {
+                    <h3 class="detail-section-title">📎 Evidencias</h3>
+                    <div class="evidencia-list">
+                        @foreach (var e in _evidencias)
+                        {
+                            <div class="evidencia-item">
+                                <span>@(e.TipoEvidencia == "Foto" ? "🖼" : "📄") @e.MomentoEvidencia</span>
+                                <small>@e.Descripcion — @e.UsuarioNombre</small>
+                                <small>@e.FechaRegistro.ToString("dd/MM/yy HH:mm")</small>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Requerimiento> _lista = new();
+    private Requerimiento? _seleccionado = null;
+    private List<Seguimiento> _seguimientos = new();
+    private List<Evidencia> _evidencias = new();
+    private bool _loading = true;
+
+    private string _filtroEstado = "";
+    private string _filtroCategoria = "";
+    private string _filtroPrioridad = "";
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+        _lista = await DbService.GetAllRequerimientosAsync(_filtroEstado, _filtroCategoria, _filtroPrioridad);
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task Seleccionar(Requerimiento r)
+    {
+        _seleccionado = r;
+        _seguimientos = await DbService.GetSeguimientosByRequerimientoAsync(r.IdRequerimiento);
+        _evidencias = await DbService.GetEvidenciasByRequerimientoAsync(r.IdRequerimiento);
+        StateHasChanged();
+    }
+
+    private async Task OnFiltroEstadoChange(ChangeEventArgs e)
+    {
+        _filtroEstado = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task OnFiltroCategoriaChange(ChangeEventArgs e)
+    {
+        _filtroCategoria = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task OnFiltroPrioridadChange(ChangeEventArgs e)
+    {
+        _filtroPrioridad = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task LimpiarFiltros()
+    {
+        _filtroEstado = "";
+        _filtroCategoria = "";
+        _filtroPrioridad = "";
+        await Cargar();
+    }
+}

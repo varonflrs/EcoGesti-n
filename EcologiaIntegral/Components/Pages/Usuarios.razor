@@ -1,0 +1,194 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="page-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Gestión de Usuarios</h1>
+            <p class="page-subtitle">Administre las cuentas del sistema</p>
+        </div>
+        <button class="btn-primary" @onclick="() => _showForm = !_showForm" id="btn-nuevo-usuario">
+            ➕ Nuevo Usuario
+        </button>
+    </div>
+
+    <!-- Formulario de nuevo usuario -->
+    @if (_showForm)
+    {
+        <div class="form-card mb-md">
+            <h2 class="form-section-title">Registrar Nuevo Usuario</h2>
+
+            @if (!string.IsNullOrEmpty(_formMsg))
+            {
+                <div class="@(_formOk ? "alert-success" : "alert-error")">@_formMsg</div>
+            }
+
+            <div class="form-grid">
+                <div class="field-group">
+                    <label for="nu-id">ID de Usuario <span class="required">*</span></label>
+                    <input id="nu-id" type="text" placeholder="USR004" @bind="_nuId" maxlength="15" />
+                </div>
+                <div class="field-group">
+                    <label for="nu-nombre">Nombre <span class="required">*</span></label>
+                    <input id="nu-nombre" type="text" placeholder="Nombre" @bind="_nuNombre" />
+                </div>
+                <div class="field-group">
+                    <label for="nu-apellido">Apellido <span class="required">*</span></label>
+                    <input id="nu-apellido" type="text" placeholder="Apellido" @bind="_nuApellido" />
+                </div>
+                <div class="field-group">
+                    <label for="nu-correo">Correo <span class="required">*</span></label>
+                    <input id="nu-correo" type="email" placeholder="correo@institución.ec" @bind="_nuCorreo" />
+                </div>
+                <div class="field-group">
+                    <label for="nu-telefono">Teléfono</label>
+                    <input id="nu-telefono" type="text" placeholder="09XXXXXXXX" @bind="_nuTelefono" />
+                </div>
+                <div class="field-group">
+                    <label for="nu-rol">Rol <span class="required">*</span></label>
+                    <select id="nu-rol" @bind="_nuRol">
+                        <option value="Personal Operativo">Personal Operativo</option>
+                        <option value="Administrador">Administrador</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="nu-pass">Contraseña Inicial <span class="required">*</span></label>
+                    <input id="nu-pass" type="password" placeholder="Mínimo 6 caracteres" @bind="_nuPass" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button class="btn-secondary" @onclick="() => _showForm = false">Cancelar</button>
+                <button class="btn-primary" @onclick="GuardarUsuario" id="btn-guardar-usuario">💾 Guardar</button>
+            </div>
+        </div>
+    }
+
+    <!-- Tabla de usuarios -->
+    @if (_loading)
+    {
+        <div class="loading-screen"><div class="spinner-lg"></div></div>
+    }
+    else
+    {
+        <div class="section-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombre completo</th>
+                        <th>Correo</th>
+                        <th>Rol</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in _usuarios)
+                    {
+                        <tr>
+                            <td><code>@u.IdUsuario</code></td>
+                            <td>@u.Nombre @u.Apellido</td>
+                            <td>@u.Correo</td>
+                            <td><span class="badge @(u.Rol == "Administrador" ? "badge-admin" : "badge-operativo")">@u.Rol</span></td>
+                            <td><span class="badge @(u.Estado == "Activo" ? "badge-activo" : "badge-inactivo")">@u.Estado</span></td>
+                            <td>
+                                @if (u.IdUsuario != Session.UsuarioActual?.IdUsuario)
+                                {
+                                    <button class="btn-icon btn-sm"
+                                            id="btn-toggle-@u.IdUsuario"
+                                            @onclick="() => ToggleEstado(u)">
+                                        @(u.Estado == "Activo" ? "🔴 Desactivar" : "🟢 Activar")
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">(sesión activa)</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="table-count">@_usuarios.Count usuario(s) en el sistema</p>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Usuario> _usuarios = new();
+    private bool _loading = true;
+    private bool _showForm = false;
+
+    // Campos nuevo usuario
+    private string _nuId = "", _nuNombre = "", _nuApellido = "", _nuCorreo = "",
+                   _nuTelefono = "", _nuRol = "Personal Operativo", _nuPass = "";
+    private string _formMsg = "";
+    private bool _formOk = false;
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+        _usuarios = await DbService.GetAllUsersAsync();
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task GuardarUsuario()
+    {
+        _formMsg = "";
+        if (string.IsNullOrWhiteSpace(_nuId) || string.IsNullOrWhiteSpace(_nuNombre) ||
+            string.IsNullOrWhiteSpace(_nuApellido) || string.IsNullOrWhiteSpace(_nuCorreo) ||
+            string.IsNullOrWhiteSpace(_nuPass))
+        {
+            _formMsg = "⚠ Complete todos los campos obligatorios.";
+            _formOk = false;
+            return;
+        }
+        if (_nuPass.Length < 6)
+        {
+            _formMsg = "⚠ La contraseña debe tener al menos 6 caracteres.";
+            _formOk = false;
+            return;
+        }
+
+        try
+        {
+            var u = new Usuario
+            {
+                IdUsuario = _nuId.Trim().ToUpper(),
+                Nombre = _nuNombre.Trim(),
+                Apellido = _nuApellido.Trim(),
+                Correo = _nuCorreo.Trim().ToLower(),
+                Telefono = _nuTelefono.Trim(),
+                Rol = _nuRol,
+                Estado = "Activo",
+                ContrasenaHash = _nuPass
+            };
+
+            bool ok = await DbService.CreateUserAsync(u);
+            if (ok)
+            {
+                _formMsg = $"✅ Usuario {u.IdUsuario} creado exitosamente.";
+                _formOk = true;
+                _nuId = _nuNombre = _nuApellido = _nuCorreo = _nuTelefono = _nuPass = "";
+                await Cargar();
+            }
+        }
+        catch (Exception ex)
+        {
+            _formMsg = $"Error: {ex.Message}";
+            _formOk = false;
+        }
+    }
+
+    private async Task ToggleEstado(Usuario u)
+    {
+        string nuevoEstado = u.Estado == "Activo" ? "Inactivo" : "Activo";
+        await DbService.UpdateUserStatusAsync(u.IdUsuario, nuevoEstado);
+        await Cargar();
+    }
+}

@@ -1,0 +1,257 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="page-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Nuevo Requerimiento</h1>
+            <p class="page-subtitle">Complete los campos para registrar una incidencia o necesidad institucional</p>
+        </div>
+    </div>
+
+    <div class="form-card">
+        @if (!string.IsNullOrEmpty(_mensaje))
+        {
+            <div class="@(_exito ? "alert-success" : "alert-error")">
+                @(_exito ? "✅" : "⚠️") @_mensaje
+            </div>
+        }
+
+        <div class="form-grid">
+            <!-- Título -->
+            <div class="field-group field-full">
+                <label for="titulo">Título del Requerimiento <span class="required">*</span></label>
+                <input id="titulo" type="text" placeholder="Ej: Fuga de agua en baño del 2do piso"
+                       @bind="_titulo" maxlength="150" class="@(string.IsNullOrWhiteSpace(_titulo) && _intentado ? "input-error" : "")" />
+            </div>
+
+            <!-- Categoría y Prioridad -->
+            <div class="field-group">
+                <label for="categoria">Categoría <span class="required">*</span></label>
+                <select id="categoria" @bind="_categoria">
+                    <option value="">— Seleccione —</option>
+                    <option value="Infraestructura">🏗 Infraestructura</option>
+                    <option value="Mantenimiento">🔧 Mantenimiento</option>
+                    <option value="Limpieza">🧹 Limpieza</option>
+                    <option value="Cocina">🍳 Cocina</option>
+                    <option value="Suministros">📦 Suministros</option>
+                    <option value="Otros">📌 Otros</option>
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label for="prioridad">Prioridad <span class="required">*</span></label>
+                <select id="prioridad" @bind="_prioridad">
+                    <option value="Media">🟡 Media</option>
+                    <option value="Alta">🔴 Alta</option>
+                    <option value="Baja">🟢 Baja</option>
+                </select>
+            </div>
+
+            <!-- Ubicación -->
+            <div class="field-group field-full">
+                <label for="ubicacion">Ubicación Interna <span class="required">*</span></label>
+                <input id="ubicacion" type="text" placeholder="Ej: Pabellón B, 2do piso, Baño 01"
+                       @bind="_ubicacion" maxlength="150" />
+            </div>
+
+            <!-- Descripción con validación RNF3 en tiempo real -->
+            <div class="field-group field-full">
+                <label for="descripcion">
+                    Descripción <span class="required">*</span>
+                    <span class="label-hint">(No incluya datos médicos, clínicos ni nombres de residentes — RNF3)</span>
+                </label>
+                <textarea id="descripcion" rows="4" placeholder="Describa el problema con detalle..."
+                          value="@_descripcion"
+                          @oninput="ValidarPrivacidad" maxlength="1000"></textarea>
+                @if (!string.IsNullOrEmpty(_privacyWarning))
+                {
+                    <div class="privacy-warning">🔒 @_privacyWarning</div>
+                }
+                <small class="char-count">@_descripcion.Length / 1000 caracteres</small>
+            </div>
+
+            <!-- Evidencia inicial (opcional) -->
+            <div class="field-group field-full">
+                <label>Evidencia Inicial (Foto/Documento — Opcional)</label>
+                <div class="file-upload-zone" @onclick="TriggerFileInput" id="zona-evidencia">
+                    @if (!string.IsNullOrEmpty(_archivoSeleccionado))
+                    {
+                        <div class="file-selected">
+                            <span>📎 @System.IO.Path.GetFileName(_archivoSeleccionado)</span>
+                            <button type="button" class="btn-remove" @onclick:stopPropagation="true"
+                                    @onclick="LimpiarArchivo">✕</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="file-placeholder">
+                            <span>📂</span>
+                            <p>Haga clic para adjuntar una foto o documento (JPG, PNG — máx. 10 MB)</p>
+                        </div>
+                    }
+                </div>
+                @if (!string.IsNullOrEmpty(_archivoSeleccionado))
+                {
+                    <input type="text" placeholder="Descripción de la evidencia..."
+                           @bind="_descEvidencia" class="mt-sm" id="desc-evidencia" />
+                }
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button class="btn-secondary" @onclick="Limpiar" id="btn-limpiar-form">🗑 Limpiar</button>
+            <button class="btn-primary @(_guardando ? "loading" : "")"
+                    @onclick="Guardar" disabled="@(_guardando || !string.IsNullOrEmpty(_privacyWarning))"
+                    id="btn-guardar-req">
+                @if (_guardando) { <span class="spinner"></span> }
+                💾 Guardar Requerimiento
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private string _titulo = "";
+    private string _categoria = "";
+    private string _prioridad = "Media";
+    private string _ubicacion = "";
+    private string _descripcion = "";
+    private string _archivoSeleccionado = "";
+    private string _descEvidencia = "";
+    private string _privacyWarning = "";
+    private string _mensaje = "";
+    private bool _exito = false;
+    private bool _guardando = false;
+    private bool _intentado = false;
+
+    private void ValidarPrivacidad(ChangeEventArgs e)
+    {
+        _descripcion = e.Value?.ToString() ?? "";
+        if (PrivacyFilter.ContainsSensitiveData(_descripcion, out string reason))
+            _privacyWarning = reason;
+        else
+            _privacyWarning = "";
+    }
+
+    private async Task TriggerFileInput()
+    {
+        // El diálogo debe crearse Y ejecutarse completamente en el hilo de UI de WPF (STA)
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Seleccionar evidencia",
+                Filter = "Imágenes y Documentos|*.jpg;*.jpeg;*.png;*.pdf|Imágenes|*.jpg;*.jpeg;*.png|Todos|*.*",
+                Multiselect = false
+            };
+
+            if (dialog.ShowDialog() == true)
+            {
+                var info = new System.IO.FileInfo(dialog.FileName);
+                if (info.Length > 10 * 1024 * 1024) // 10 MB
+                {
+                    _mensaje = "El archivo supera el límite de 10 MB permitido.";
+                    _exito = false;
+                }
+                else
+                {
+                    _archivoSeleccionado = dialog.FileName;
+                    _mensaje = "";
+                }
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task Guardar()
+    {
+        _intentado = true;
+        _mensaje = "";
+
+        if (string.IsNullOrWhiteSpace(_titulo) || string.IsNullOrWhiteSpace(_categoria) ||
+            string.IsNullOrWhiteSpace(_descripcion) || string.IsNullOrWhiteSpace(_ubicacion))
+        {
+            _mensaje = "Complete todos los campos obligatorios marcados con *.";
+            _exito = false;
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(_privacyWarning))
+        {
+            _mensaje = "No puede guardar porque la descripción contiene datos sensibles (RNF3).";
+            _exito = false;
+            return;
+        }
+
+        _guardando = true;
+        StateHasChanged();
+
+        try
+        {
+            var idReq = $"REQ{DateTime.Now:yyMMddHHmmss}";
+            var req = new Requerimiento
+            {
+                IdRequerimiento = idReq,
+                Titulo = _titulo.Trim(),
+                Descripcion = _descripcion.Trim(),
+                Categoria = _categoria,
+                Prioridad = _prioridad,
+                Ubicacion = _ubicacion.Trim(),
+                IdUsuario = Session.UsuarioActual!.IdUsuario
+            };
+
+            bool ok = await DbService.CreateRequerimientoAsync(req);
+
+            // Guardar evidencia inicial si se adjuntó
+            if (ok && !string.IsNullOrEmpty(_archivoSeleccionado))
+            {
+                var evidencia = new Evidencia
+                {
+                    IdEvidencia = $"EVI{DateTime.Now:yyMMddHHmmss}",
+                    IdRequerimiento = idReq,
+                    TipoEvidencia = _archivoSeleccionado.EndsWith(".png") || _archivoSeleccionado.EndsWith(".jpg") || _archivoSeleccionado.EndsWith(".jpeg") ? "Foto" : "Documento",
+                    Descripcion = string.IsNullOrWhiteSpace(_descEvidencia) ? "Evidencia inicial" : _descEvidencia,
+                    MomentoEvidencia = "Inicial",
+                    IdUsuario = Session.UsuarioActual!.IdUsuario
+                };
+                await DbService.SaveEvidenciaAsync(evidencia, _archivoSeleccionado);
+            }
+
+            if (ok)
+            {
+                _mensaje = $"¡Requerimiento {idReq} registrado exitosamente!";
+                _exito = true;
+                Limpiar();
+                await Task.Delay(1500);
+                await OnGuardado.InvokeAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _mensaje = $"Error al guardar: {ex.Message}";
+            _exito = false;
+        }
+        finally
+        {
+            _guardando = false;
+            StateHasChanged();
+        }
+    }
+
+    private void LimpiarArchivo()
+    {
+        _archivoSeleccionado = "";
+        _descEvidencia = "";
+    }
+
+    private void Limpiar()
+    {
+        _titulo = _categoria = _ubicacion = _descripcion = _archivoSeleccionado = _descEvidencia = "";
+        _prioridad = "Media";
+        _privacyWarning = "";
+        _intentado = false;
+    }
+}

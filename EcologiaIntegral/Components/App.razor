@@ -1,0 +1,25 @@
+@using EcologiaIntegral.Components.Pages
+@using EcologiaIntegral.State
+@inject SessionState Session
+@implements IDisposable
+
+@if (!Session.IsAuthenticated)
+{
+    <Login />
+}
+else
+{
+    <MainLayout />
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= StateHasChanged;
+    }
+}

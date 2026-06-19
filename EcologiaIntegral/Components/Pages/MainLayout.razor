@@ -1,0 +1,101 @@
+@inject SessionState Session
+
+<div class="app-shell">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo">
+                <span class="logo-leaf">🌿</span>
+                <span class="logo-text">EcoGestión</span>
+            </div>
+        </div>
+
+        <ul class="nav-menu">
+            <li class="nav-item @(_activePage == "dashboard" ? "active" : "")">
+                <button @onclick='() => Navigate("dashboard")' id="nav-dashboard">
+                    <span class="nav-icon">📊</span>
+                    <span class="nav-label">Dashboard</span>
+                </button>
+            </li>
+            <li class="nav-item @(_activePage == "requerimientos" ? "active" : "")">
+                <button @onclick='() => Navigate("requerimientos")' id="nav-requerimientos">
+                    <span class="nav-icon">📋</span>
+                    <span class="nav-label">Requerimientos</span>
+                </button>
+            </li>
+            <li class="nav-item @(_activePage == "nuevo" ? "active" : "")">
+                <button @onclick='() => Navigate("nuevo")' id="nav-nuevo">
+                    <span class="nav-icon">➕</span>
+                    <span class="nav-label">Nuevo Registro</span>
+                </button>
+            </li>
+            @if (Session.IsAdmin)
+            {
+                <li class="nav-item @(_activePage == "asignacion" ? "active" : "")">
+                    <button @onclick='() => Navigate("asignacion")' id="nav-asignacion">
+                        <span class="nav-icon">👤</span>
+                        <span class="nav-label">Asignación</span>
+                    </button>
+                </li>
+                <li class="nav-item @(_activePage == "usuarios" ? "active" : "")">
+                    <button @onclick='() => Navigate("usuarios")' id="nav-usuarios">
+                        <span class="nav-icon">👥</span>
+                        <span class="nav-label">Usuarios</span>
+                    </button>
+                </li>
+            }
+        </ul>
+
+        <div class="sidebar-footer">
+            <div class="user-info">
+                <div class="user-avatar">@GetInitials()</div>
+                <div class="user-details">
+                    <span class="user-name">@Session.UsuarioActual?.Nombre @Session.UsuarioActual?.Apellido</span>
+                    <span class="user-role">@Session.UsuarioActual?.Rol</span>
+                </div>
+            </div>
+            <button class="btn-logout" @onclick="Logout" id="btn-logout" title="Cerrar sesión">⏻</button>
+        </div>
+    </nav>
+
+    <!-- Main content area -->
+    <main class="main-content">
+        @if (_activePage == "dashboard")      { <Dashboard /> }
+        else if (_activePage == "requerimientos") { <Requerimientos /> }
+        else if (_activePage == "nuevo")      { <NuevoRequerimiento OnGuardado='() => Navigate("requerimientos")' /> }
+        else if (_activePage == "asignacion" && Session.IsAdmin)  { <Asignacion /> }
+        else if (_activePage == "usuarios" && Session.IsAdmin)    { <Usuarios /> }
+    </main>
+</div>
+
+@code {
+    private string _activePage = "dashboard";
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += StateHasChanged;
+    }
+
+    private void Navigate(string page)
+    {
+        _activePage = page;
+        StateHasChanged();
+    }
+
+    private void Logout()
+    {
+        Session.Logout();
+    }
+
+    private string GetInitials()
+    {
+        var u = Session.UsuarioActual;
+        if (u == null) return "?";
+        return $"{u.Nombre.FirstOrDefault()}{u.Apellido.FirstOrDefault()}".ToUpper();
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= StateHasChanged;
+    }
+}

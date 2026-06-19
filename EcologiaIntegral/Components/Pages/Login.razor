@@ -1,0 +1,121 @@
+@page "/login"
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="login-bg">
+    <div class="login-card">
+        <div class="login-logo">
+            <div class="logo-circle">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z" fill="white" opacity="0.3"/>
+                    <path d="M17 8C15.9 6.7 14.05 6 12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.05 0 3.9-.7 5-2" stroke="white" stroke-width="1.5" fill="none"/>
+                    <circle cx="12" cy="12" r="3" fill="white"/>
+                    <path d="M8 12 C8 9.8 9.8 8 12 8 C14.2 8 16 9.8 16 12" stroke="white" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+                </svg>
+            </div>
+        </div>
+
+        <h1 class="login-title">Ecología Integral</h1>
+        <p class="login-subtitle">Sistema de Gestión de Requerimientos</p>
+
+        <div class="login-form">
+            @if (!string.IsNullOrEmpty(_errorMsg))
+            {
+                <div class="error-banner">
+                    <span>⚠️</span> @_errorMsg
+                </div>
+            }
+
+            <div class="field-group">
+                <label for="correo">Correo Electrónico</label>
+                <div class="input-wrapper">
+                    <span class="input-icon">✉</span>
+                    <input id="correo" type="email" placeholder="usuario@institución.ec"
+                           @bind="_correo" @bind:event="oninput"
+                           @onkeypress="HandleKeyPress" />
+                </div>
+            </div>
+
+            <div class="field-group">
+                <label for="password">Contraseña</label>
+                <div class="input-wrapper">
+                    <span class="input-icon">🔒</span>
+                    <input id="password" type="@(_showPassword ? "text" : "password")"
+                           placeholder="••••••••"
+                           @bind="_password" @bind:event="oninput"
+                           @onkeypress="HandleKeyPress" />
+                    <button type="button" class="eye-btn" @onclick="() => _showPassword = !_showPassword">
+                        @(_showPassword ? "🙈" : "👁")
+                    </button>
+                </div>
+            </div>
+
+            <button class="btn-login @(_loading ? "loading" : "")"
+                    @onclick="HandleLogin" disabled="@_loading" id="btn-login">
+                @if (_loading)
+                {
+                    <span class="spinner"></span>
+                    <span>Verificando...</span>
+                }
+                else
+                {
+                    <span>Ingresar al Sistema</span>
+                }
+            </button>
+        </div>
+
+        <p class="login-footer">PUCE — Ingeniería en Sistemas · 6.º Semestre</p>
+    </div>
+</div>
+
+@code {
+    private string _correo = "";
+    private string _password = "";
+    private string _errorMsg = "";
+    private bool _loading = false;
+    private bool _showPassword = false;
+
+    private async Task HandleKeyPress(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await HandleLogin();
+    }
+
+    private async Task HandleLogin()
+    {
+        _errorMsg = "";
+        if (string.IsNullOrWhiteSpace(_correo) || string.IsNullOrWhiteSpace(_password))
+        {
+            _errorMsg = "Por favor, complete todos los campos.";
+            return;
+        }
+
+        _loading = true;
+        StateHasChanged();
+
+        try
+        {
+            var usuario = await DbService.LoginAsync(_correo.Trim(), _password);
+            if (usuario != null)
+            {
+                Session.Login(usuario);
+            }
+        }
+        catch (UnauthorizedAccessException pwEx)
+        {
+            _errorMsg = $"⚠️ {pwEx.Message}";
+        }
+        catch (KeyNotFoundException userEx)
+        {
+            _errorMsg = $"❌ {userEx.Message}";
+        }
+        catch (Exception ex)
+        {
+            _errorMsg = $"🔌 {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+}

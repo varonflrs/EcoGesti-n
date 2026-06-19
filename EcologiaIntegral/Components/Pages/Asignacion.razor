@@ -1,0 +1,152 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="page-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Asignación de Responsables</h1>
+            <p class="page-subtitle">Asigne personal operativo a los requerimientos pendientes</p>
+        </div>
+        <button class="btn-refresh" @onclick="Cargar" id="btn-refresh-asig">🔄 Actualizar</button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="loading-screen"><div class="spinner-lg"></div></div>
+    }
+    else if (_pendientes.Count == 0)
+    {
+        <div class="empty-state">
+            <span>🎉</span>
+            <p>¡No hay requerimientos pendientes de asignación!</p>
+        </div>
+    }
+    else
+    {
+        <div class="cards-grid">
+            @foreach (var r in _pendientes)
+            {
+                <div class="req-card req-card-@r.Prioridad.ToLower()">
+                    <div class="req-card-header">
+                        <div>
+                            <span class="badge badge-prio-@r.Prioridad.ToLower()">@r.Prioridad</span>
+                            <span class="badge badge-cat">@r.Categoria</span>
+                        </div>
+                        <code class="req-id">@r.IdRequerimiento</code>
+                    </div>
+
+                    <h3 class="req-card-title">@r.Titulo</h3>
+                    <p class="req-card-desc">@r.Descripcion</p>
+
+                    <div class="req-card-meta">
+                        <span>📍 @r.Ubicacion</span>
+                        <span>👤 @r.CreadorNombre</span>
+                        <span>📅 @r.FechaRequerimiento.ToString("dd/MM/yyyy")</span>
+                    </div>
+
+                    @if (!_asignando.ContainsKey(r.IdRequerimiento) || !_asignando[r.IdRequerimiento])
+                    {
+                        <button class="btn-primary btn-asignar" id="btn-asignar-@r.IdRequerimiento"
+                                @onclick="() => IniciarAsignacion(r)">
+                            👤 Asignar Responsable
+                        </button>
+                    }
+                    else
+                    {
+                        <div class="asignacion-form">
+                            <select @bind="_responsableSeleccionado[r.IdRequerimiento]"
+                                    id="select-responsable-@r.IdRequerimiento" class="filter-select">
+                                <option value="">— Seleccione responsable —</option>
+                                @foreach (var u in _personalOperativo)
+                                {
+                                    <option value="@u.IdUsuario">@u.Nombre @u.Apellido</option>
+                                }
+                            </select>
+                            <textarea placeholder="Observaciones o instrucciones..."
+                                      @bind="_observacionAsignacion[r.IdRequerimiento]" rows="2"
+                                      id="obs-@r.IdRequerimiento"></textarea>
+                            <div class="asignacion-actions">
+                                <button class="btn-secondary btn-sm"
+                                        @onclick="() => CancelarAsignacion(r.IdRequerimiento)">Cancelar</button>
+                                <button class="btn-primary btn-sm" id="btn-confirmar-@r.IdRequerimiento"
+                                        @onclick="() => ConfirmarAsignacion(r)">✓ Confirmar</button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(_mensajeAsignacion.GetValueOrDefault(r.IdRequerimiento)))
+                    {
+                        <div class="alert-success mt-sm">✅ @_mensajeAsignacion[r.IdRequerimiento]</div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<Requerimiento> _pendientes = new();
+    private List<Usuario> _personalOperativo = new();
+    private Dictionary<string, bool> _asignando = new();
+    private Dictionary<string, string> _responsableSeleccionado = new();
+    private Dictionary<string, string> _observacionAsignacion = new();
+    private Dictionary<string, string> _mensajeAsignacion = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+        _pendientes = await DbService.GetAllRequerimientosAsync("Pendiente");
+        _personalOperativo = (await DbService.GetAllUsersAsync())
+            .Where(u => u.Estado == "Activo")
+            .ToList();
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private void IniciarAsignacion(Requerimiento r)
+    {
+        _asignando[r.IdRequerimiento] = true;
+        _responsableSeleccionado[r.IdRequerimiento] = "";
+        _observacionAsignacion[r.IdRequerimiento] = "";
+        StateHasChanged();
+    }
+
+    private void CancelarAsignacion(string id)
+    {
+        _asignando[id] = false;
+        StateHasChanged();
+    }
+
+    private async Task ConfirmarAsignacion(Requerimiento r)
+    {
+        string responsableId = _responsableSeleccionado.GetValueOrDefault(r.IdRequerimiento, "");
+        if (string.IsNullOrEmpty(responsableId))
+        {
+            _mensajeAsignacion[r.IdRequerimiento] = "⚠ Debe seleccionar un responsable.";
+            StateHasChanged();
+            return;
+        }
+
+        var seguimiento = new Seguimiento
+        {
+            IdSeguimiento = $"SEG{DateTime.Now:yyMMddHHmmss}",
+            IdRequerimiento = r.IdRequerimiento,
+            IdUsuarioAsignado = responsableId,
+            EstadoAsignacion = "Asignado",
+            Observacion = _observacionAsignacion.GetValueOrDefault(r.IdRequerimiento, "Sin observaciones")
+        };
+
+        bool ok = await DbService.AsignarResponsableAsync(seguimiento);
+        if (ok)
+        {
+            _mensajeAsignacion[r.IdRequerimiento] = "Responsable asignado correctamente. Estado actualizado a 'En Proceso'.";
+            _asignando[r.IdRequerimiento] = false;
+            await Task.Delay(2000);
+            await Cargar();
+        }
+    }
+}

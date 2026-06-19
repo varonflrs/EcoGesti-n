@@ -1,0 +1,22 @@
+# Visual Studio & .NET Core
+.vs/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+bin/
+obj/
+publish_output/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Inno Setup output installers and logs
+*.exe
+*.log
+
+# OS files
+Thumbs.db
+.DS_Store
