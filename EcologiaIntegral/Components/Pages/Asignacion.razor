@@ -1,0 +1,839 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+@using System.Text
+@using System.IO
+
+<!-- ── Tabs de navegación ──────────────────────────────────────────────── -->
+<div style="display:flex; border-bottom:2px solid #E2E8F0; margin-bottom:28px; gap:0;">
+    <button @onclick='() => _tabActiva = "pendientes"'
+            style="padding:10px 22px; font-size:0.9rem; background:none; border:none;
+                   border-bottom:@(_tabActiva=="pendientes" ? "3px solid #1F4E79" : "3px solid transparent");
+                   color:@(_tabActiva=="pendientes" ? "#1F4E79" : "#94A3B8");
+                   font-weight:@(_tabActiva=="pendientes" ? "700" : "500");
+                   cursor:pointer; display:flex; align-items:center; gap:8px; transition:color 0.2s;">
+        Pendientes por Asignar
+        <span class="count-badge" style="@(_tabActiva=="pendientes" ? "background:#1F4E79; color:white;" : "")">@_pendientes.Count</span>
+    </button>
+    <button @onclick='() => _tabActiva = "proceso"'
+            style="padding:10px 22px; font-size:0.9rem; background:none; border:none;
+                   border-bottom:@(_tabActiva=="proceso" ? "3px solid #1F4E79" : "3px solid transparent");
+                   color:@(_tabActiva=="proceso" ? "#1F4E79" : "#94A3B8");
+                   font-weight:@(_tabActiva=="proceso" ? "700" : "500");
+                   cursor:pointer; display:flex; align-items:center; gap:8px; transition:color 0.2s;">
+        En Proceso
+        <span class="count-badge" style="@(_tabActiva=="proceso" ? "background:#1F4E79; color:white;" : "")">@_enProceso.Count</span>
+    </button>
+    <button @onclick='() => _tabActiva = "reportes"'
+            style="padding:10px 22px; font-size:0.9rem; background:none; border:none;
+                   border-bottom:@(_tabActiva=="reportes" ? "3px solid #1F4E79" : "3px solid transparent");
+                   color:@(_tabActiva=="reportes" ? "#1F4E79" : "#94A3B8");
+                   font-weight:@(_tabActiva=="reportes" ? "700" : "500");
+                   cursor:pointer; transition:color 0.2s;">
+        Reportes y Seguimiento
+    </button>
+</div>
+
+@if (_loading)
+{
+    <div style="display:flex; align-items:center; justify-content:center; height:40vh; color:#64748B;">
+        <p>Cargando...</p>
+    </div>
+}
+else if (_tabActiva == "pendientes")
+{
+    @if (_pendientes.Count == 0)
+    {
+        <div class="card" style="text-align:center; padding:48px; color:#94A3B8;">
+            <p style="font-size:1rem; font-weight:600; margin-bottom:8px;">¡Sin pendientes!</p>
+            <p style="font-size:0.88rem;">No hay requerimientos pendientes de asignación.</p>
+        </div>
+    }
+    else
+    {
+        <div style="display:flex; justify-content:flex-end; margin-bottom:20px;">
+            <button class="btn btn-outline" @onclick="Cargar">Actualizar</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:24px;">
+            @foreach (var r in _pendientes)
+            {
+                <div class="card" style="display:flex; flex-direction:column; gap:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            @if (r.Prioridad?.ToLower() == "alta")
+                            { <span class="badge badge-alta">@r.Prioridad</span> }
+                            else if (r.Prioridad?.ToLower() == "media")
+                            { <span class="badge badge-media">@r.Prioridad</span> }
+                            else
+                            { <span class="badge badge-baja">@r.Prioridad</span> }
+                            <span class="badge" style="background:#f1f5f9; color:#475569;">@r.Categoria</span>
+                        </div>
+                        <code style="font-size:0.78rem; color:#1F4E79; font-weight:700;">@r.IdRequerimiento</code>
+                    </div>
+
+                    <div>
+                        <h3 style="font-size:0.95rem; font-weight:700; color:#1E293B; margin-bottom:6px;">@r.Titulo</h3>
+                        <p style="font-size:0.85rem; color:#64748B; line-height:1.5;">@r.Descripcion</p>
+                    </div>
+
+                    <div style="display:flex; flex-direction:column; gap:4px; font-size:0.8rem; color:#94A3B8;">
+                        <span>📍 @r.Ubicacion</span>
+                        <span>👤 @r.CreadorNombre</span>
+                        <span>📅 @r.FechaRequerimiento.ToString("dd/MM/yyyy")</span>
+                    </div>
+
+                    @if (!_asignando.GetValueOrDefault(r.IdRequerimiento))
+                    {
+                        <button class="btn btn-primary" @onclick="() => IniciarAsignacion(r)">
+                            Asignar Responsable
+                        </button>
+                    }
+                    else
+                    {
+                        <div style="display:flex; flex-direction:column; gap:12px; padding:16px; background:#F8FAFC; border-radius:10px; border:1px solid #E2E8F0;">
+                            @if (_personalOperativo.Count == 0)
+                            {
+                                <!-- E3: no hay responsables disponibles -->
+                                <div style="padding:10px 14px; background:#fff8e1; border-left:4px solid #FFC107; border-radius:6px; font-size:0.85rem; color:#795548;">
+                                    No hay usuarios disponibles para asignar.
+                                </div>
+                                <div style="display:flex; justify-content:flex-end;">
+                                    <button class="btn btn-outline" @onclick="() => CancelarAsignacion(r.IdRequerimiento)">Cancelar</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <select class="form-control"
+                                        @bind="_responsableSeleccionado[r.IdRequerimiento]">
+                                    <option value="">— Seleccione responsable —</option>
+                                    @foreach (var u in _personalOperativo)
+                                    {
+                                        <option value="@u.IdUsuario">@u.Nombre @u.Apellido</option>
+                                    }
+                                </select>
+                                <textarea class="form-control" rows="2"
+                                          placeholder="Observaciones o instrucciones..."
+                                          @bind="_observacionAsignacion[r.IdRequerimiento]"
+                                          style="resize:vertical;"></textarea>
+                                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                                    <button class="btn btn-outline" @onclick="() => CancelarAsignacion(r.IdRequerimiento)">Cancelar</button>
+                                    <button class="btn btn-primary" @onclick="() => ConfirmarAsignacion(r)">Confirmar</button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(_mensajeAsignacion.GetValueOrDefault(r.IdRequerimiento)))
+                    {
+                        <div style="padding:10px 14px; border-radius:8px; font-size:0.85rem;
+                                    background:@(EsAsignacionOk(r.IdRequerimiento) ? "#e8f5e9" : "#ffebee");
+                                    border-left:4px solid @(EsAsignacionOk(r.IdRequerimiento) ? "#4CAF50" : "#E53935");
+                                    color:@(EsAsignacionOk(r.IdRequerimiento) ? "#2e7d32" : "#E53935");">
+                            @_mensajeAsignacion[r.IdRequerimiento]
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+else if (_tabActiva == "proceso")
+{
+    @if (_enProceso.Count == 0)
+    {
+        <div class="card" style="text-align:center; padding:48px; color:#94A3B8;">
+            <p style="font-size:1rem; font-weight:600; margin-bottom:8px;">Sin requerimientos en proceso</p>
+            <p style="font-size:0.88rem;">No hay requerimientos con estado "En Proceso" actualmente.</p>
+        </div>
+    }
+    else
+    {
+        <div style="display:flex; justify-content:flex-end; margin-bottom:16px;">
+            <button class="btn btn-outline" @onclick="Cargar">Actualizar</button>
+        </div>
+
+        <div class="card">
+            <div class="table-wrapper">
+                <table class="modern-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Título</th>
+                            <th>Categoría</th>
+                            <th>Prioridad</th>
+                            <th>Responsable actual</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _enProceso)
+                        {
+                            <tr style="@(_cambiandoEstado.GetValueOrDefault(r.IdRequerimiento) ? "background:#eff6ff;" : "")">
+                                <td><code style="font-size:0.8rem; color:#1F4E79; font-weight:600;">@r.IdRequerimiento</code></td>
+                                <td style="font-weight:500; color:#1E293B;">@r.Titulo</td>
+                                <td><span class="badge" style="background:#f1f5f9; color:#475569;">@r.Categoria</span></td>
+                                <td>
+                                    @if (r.Prioridad?.ToLower() == "alta")
+                                    { <span class="badge badge-alta">@r.Prioridad</span> }
+                                    else if (r.Prioridad?.ToLower() == "media")
+                                    { <span class="badge badge-media">@r.Prioridad</span> }
+                                    else
+                                    { <span class="badge badge-baja">@r.Prioridad</span> }
+                                </td>
+                                <td style="color:#64748B; font-size:0.85rem;">
+                                    @_ultimoResponsable.GetValueOrDefault(r.IdRequerimiento, "—")
+                                </td>
+                                <td>
+                                    @if (!_cambiandoEstado.GetValueOrDefault(r.IdRequerimiento))
+                                    {
+                                        <button class="btn btn-outline" style="font-size:0.8rem; padding:5px 10px;"
+                                                @onclick="() => IniciarCambioEstado(r)">
+                                            Cambiar Estado
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-outline" style="font-size:0.8rem; padding:5px 10px;"
+                                                @onclick="() => CancelarCambioEstado(r.IdRequerimiento)">
+                                            Cerrar
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+
+                            @if (_cambiandoEstado.GetValueOrDefault(r.IdRequerimiento))
+                            {
+                                <tr>
+                                    <td colspan="6" style="padding:0; border-bottom:2px solid #1F4E79; background:#F8FAFC;">
+                                        <div style="padding:20px; display:flex; flex-direction:column; gap:14px;">
+                                            <p style="font-size:0.85rem; font-weight:700; color:#1F4E79; margin:0;">
+                                                Actualizar estado: @r.IdRequerimiento
+                                            </p>
+
+                                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+                                                <div class="form-group" style="margin-bottom:0;">
+                                                    <label class="form-label">Nuevo estado <span style="color:#E53935;">*</span></label>
+                                                    <select class="form-control"
+                                                            value="@_nuevoEstado.GetValueOrDefault(r.IdRequerimiento, r.Estado)"
+                                                            @onchange="e => { _nuevoEstado[r.IdRequerimiento] = e.Value?.ToString() ?? r.Estado; StateHasChanged(); }">
+                                                        <option value="Pendiente">Pendiente</option>
+                                                        <option value="En Proceso">En Proceso</option>
+                                                        <option value="Resuelto">Resuelto</option>
+                                                    </select>
+                                                </div>
+                                                <div style="align-self:flex-end;">
+                                                    @if (_nuevoEstado.GetValueOrDefault(r.IdRequerimiento) == "Resuelto")
+                                                    {
+                                                        <div style="padding:10px 14px; background:#fff8e1; border-left:4px solid #FFC107; border-radius:6px; font-size:0.82rem; color:#795548;">
+                                                            Para marcar como Resuelto es obligatorio que el requerimiento tenga evidencia de cierre adjunta.
+                                                        </div>
+                                                    }
+                                                </div>
+                                            </div>
+
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Observación <span style="color:#E53935;">*</span></label>
+                                                <textarea class="form-control" rows="3"
+                                                          placeholder="Describa el motivo del cambio de estado..."
+                                                          @bind="_observacionCambio[r.IdRequerimiento]"
+                                                          style="resize:vertical;"></textarea>
+                                            </div>
+
+                                            @if (!string.IsNullOrEmpty(_mensajeCambio.GetValueOrDefault(r.IdRequerimiento)))
+                                            {
+                                                <div style="padding:10px 14px; border-radius:6px; font-size:0.85rem;
+                                                            background:@(EsMensajeError(r.IdRequerimiento) ? "#ffebee" : "#e8f5e9");
+                                                            border-left:4px solid @(EsMensajeError(r.IdRequerimiento) ? "#E53935" : "#4CAF50");
+                                                            color:@(EsMensajeError(r.IdRequerimiento) ? "#E53935" : "#2e7d32");">
+                                                    @_mensajeCambio[r.IdRequerimiento]
+                                                </div>
+                                            }
+
+                                            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                                                <button class="btn btn-outline" @onclick="() => CancelarCambioEstado(r.IdRequerimiento)">Cancelar</button>
+                                                <button class="btn btn-primary" @onclick="() => ConfirmarCambioEstado(r)">Confirmar cambio</button>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+else
+{
+    <div class="card" style="margin-bottom:24px;">
+        <h3 style="font-size:0.95rem; font-weight:700; color:#1E293B; margin-bottom:16px;">Filtros del reporte</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:14px; align-items:flex-end;">
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Fecha desde</label>
+                <input class="form-control" type="date"
+                       value="@_repFechaDesdeStr"
+                       @onchange="e => _repFechaDesdeStr = e.Value?.ToString() ?? string.Empty" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Fecha hasta</label>
+                <input class="form-control" type="date"
+                       value="@_repFechaHastaStr"
+                       @onchange="e => _repFechaHastaStr = e.Value?.ToString() ?? string.Empty" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Categoría</label>
+                <select class="form-control" @bind="_repCategoria">
+                    <option value="">— Todas —</option>
+                    <option value="Infraestructura">Infraestructura</option>
+                    <option value="Mantenimiento">Mantenimiento</option>
+                    <option value="Limpieza">Limpieza</option>
+                    <option value="Cocina">Cocina</option>
+                    <option value="Suministros">Suministros</option>
+                    <option value="Otros">Otros</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Estado</label>
+                <select class="form-control" @bind="_repEstado">
+                    <option value="">— Todos —</option>
+                    <option value="Pendiente">Pendiente</option>
+                    <option value="En Proceso">En Proceso</option>
+                    <option value="Resuelto">Resuelto</option>
+                    <option value="Cancelado">Cancelado</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Responsable</label>
+                <input class="form-control" type="text" placeholder="Nombre del responsable..." @bind="_repResponsable" />
+            </div>
+            <div style="padding-top:4px;">
+                <button class="btn btn-primary" style="width:100%;" @onclick="GenerarReporte" disabled="@_generandoReporte">
+                    @(_generandoReporte ? "Generando..." : "Generar Reporte")
+                </button>
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(_repFechaDesdeStr) || !string.IsNullOrEmpty(_repFechaHastaStr) ||
+             !string.IsNullOrEmpty(_repCategoria) || !string.IsNullOrEmpty(_repEstado) || !string.IsNullOrEmpty(_repResponsable))
+        {
+            <div style="margin-top:12px; text-align:right;">
+                <button class="btn btn-outline" style="font-size:0.82rem;" @onclick="LimpiarFiltrosReporte">
+                    Limpiar filtros
+                </button>
+            </div>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(_repMensaje))
+    {
+        <div style="padding:12px 16px; border-radius:8px; font-size:0.88rem; margin-bottom:16px;
+                    background:@(_repMensajeOk ? "#e8f5e9" : "#ffebee");
+                    border-left:4px solid @(_repMensajeOk ? "#4CAF50" : "#E53935");
+                    color:@(_repMensajeOk ? "#2e7d32" : "#E53935");">
+            @_repMensaje
+        </div>
+    }
+
+    @if (_repGenerado)
+    {
+        <div style="display:flex; justify-content:flex-end; margin-bottom:16px;">
+            <button class="btn btn-primary" style="font-size:0.85rem; display:flex; align-items:center; gap:6px;"
+                    @onclick="ExportarReporte">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Exportar CSV
+            </button>
+        </div>
+
+        <!-- Métricas -->
+        <div class="dashboard-metrics-grid" style="margin-bottom:24px;">
+            <div class="metric-card">
+                <div class="metric-value">@_repLista.Count</div>
+                <div class="metric-label">Total</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value" style="color:#F59E0B;">@_repLista.Count(x => x.Estado == "Pendiente")</div>
+                <div class="metric-label">Pendientes</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value" style="color:#3B82F6;">@_repLista.Count(x => x.Estado == "En Proceso")</div>
+                <div class="metric-label">En Proceso</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value" style="color:#10B981;">@_repLista.Count(x => x.Estado == "Resuelto")</div>
+                <div class="metric-label">Resueltos</div>
+            </div>
+        </div>
+
+        <!-- Tabla de requerimientos -->
+        <div class="card" style="margin-bottom:24px;">
+            <h3 style="font-size:0.95rem; font-weight:700; color:#1E293B; margin-bottom:16px;">
+                Requerimientos (@_repLista.Count)
+            </h3>
+            @if (_repLista.Count == 0)
+            {
+                <p style="text-align:center; color:#94A3B8; padding:24px 0;">No se encontraron requerimientos con los filtros aplicados.</p>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="modern-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Título</th>
+                                <th>Categoría</th>
+                                <th>Prioridad</th>
+                                <th>Estado</th>
+                                <th>Creado por</th>
+                                <th>Fecha</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in _repLista)
+                            {
+                                <tr>
+                                    <td><code style="font-size:0.8rem; color:#1F4E79; font-weight:600;">@r.IdRequerimiento</code></td>
+                                    <td style="font-weight:500; color:#1E293B;">@r.Titulo</td>
+                                    <td><span class="badge" style="background:#f1f5f9; color:#475569;">@r.Categoria</span></td>
+                                    <td>
+                                        @if (r.Prioridad?.ToLower() == "alta")
+                                        { <span class="badge badge-alta">@r.Prioridad</span> }
+                                        else if (r.Prioridad?.ToLower() == "media")
+                                        { <span class="badge badge-media">@r.Prioridad</span> }
+                                        else
+                                        { <span class="badge badge-baja">@r.Prioridad</span> }
+                                    </td>
+                                    <td>
+                                        @if (r.Estado == "Pendiente")
+                                        { <span class="badge badge-pendiente">@r.Estado</span> }
+                                        else if (r.Estado == "En Proceso")
+                                        { <span class="badge badge-proceso">@r.Estado</span> }
+                                        else
+                                        { <span class="badge badge-resuelto">@r.Estado</span> }
+                                    </td>
+                                    <td style="color:#64748B; font-size:0.85rem;">@r.CreadorNombre</td>
+                                    <td style="color:#64748B; font-size:0.85rem;">@r.FechaRequerimiento.ToString("dd/MM/yyyy")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <!-- Historial de seguimiento -->
+        <div class="card">
+            <h3 style="font-size:0.95rem; font-weight:700; color:#1E293B; margin-bottom:16px;">
+                Historial de Seguimiento (@_repSeguimientos.Count)
+            </h3>
+            @if (_repSeguimientos.Count == 0)
+            {
+                <p style="text-align:center; color:#94A3B8; padding:24px 0;">No hay registros de seguimiento en el período seleccionado.</p>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="modern-table">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Requerimiento</th>
+                                <th>Responsable</th>
+                                <th>Estado registrado</th>
+                                <th>Observación</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in _repSeguimientos)
+                            {
+                                <tr>
+                                    <td style="color:#64748B; font-size:0.82rem; white-space:nowrap;">@s.FechaAsignacion.ToString("dd/MM/yy HH:mm")</td>
+                                    <td>
+                                        <code style="font-size:0.78rem; color:#1F4E79;">@s.IdRequerimiento</code>
+                                        <p style="font-size:0.82rem; color:#475569; margin:2px 0 0 0;">@s.RequerimientoTitulo</p>
+                                    </td>
+                                    <td style="font-weight:500; color:#1E293B; font-size:0.85rem;">@s.AsignadoNombre</td>
+                                    <td>
+                                        @if (s.EstadoAsignacion == "Pendiente")
+                                        { <span class="badge badge-pendiente">@s.EstadoAsignacion</span> }
+                                        else if (s.EstadoAsignacion == "En Proceso" || s.EstadoAsignacion == "Asignado")
+                                        { <span class="badge badge-proceso">@s.EstadoAsignacion</span> }
+                                        else
+                                        { <span class="badge badge-resuelto">@s.EstadoAsignacion</span> }
+                                    </td>
+                                    <td style="color:#64748B; font-size:0.85rem; max-width:280px;">@s.Observacion</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+    else if (!_generandoReporte && string.IsNullOrEmpty(_repMensaje))
+    {
+        <div class="card" style="text-align:center; padding:48px; color:#94A3B8;">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#CBD5E1" stroke-width="1.5" style="margin-bottom:12px;">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="12" y2="17"/>
+            </svg>
+            <p style="font-size:0.9rem;">Configure los filtros y presione <strong>Generar Reporte</strong>.</p>
+        </div>
+    }
+}
+
+@code {
+    // ── Estado general ───────────────────────────────────────────────────────
+    private bool _loading = true;
+    private string _tabActiva = "pendientes";
+
+    // ── Sección 1: Pendientes ────────────────────────────────────────────────
+    private List<Requerimiento> _pendientes = new();
+    private List<Usuario> _personalOperativo = new();
+    private Dictionary<string, bool>   _asignando               = new();
+    private Dictionary<string, string> _responsableSeleccionado = new();
+    private Dictionary<string, string> _observacionAsignacion   = new();
+    private Dictionary<string, string> _mensajeAsignacion       = new();
+    private Dictionary<string, bool>   _mensajeAsignacionOk     = new();
+
+    // ── Sección 2: En Proceso ────────────────────────────────────────────────
+    private List<Requerimiento>        _enProceso          = new();
+    private Dictionary<string, string> _ultimoResponsable  = new();
+    private Dictionary<string, bool>   _cambiandoEstado    = new();
+    private Dictionary<string, string> _nuevoEstado        = new();
+    private Dictionary<string, string> _observacionCambio  = new();
+    private Dictionary<string, string> _mensajeCambio      = new();
+    private Dictionary<string, bool>   _mensajeCambioOk    = new();
+
+    // ── Sección 3: Reportes ──────────────────────────────────────────────────
+    private string _repFechaDesdeStr = "";
+    private string _repFechaHastaStr = "";
+    private string _repCategoria     = "";
+    private string _repEstado        = "";
+    private string _repResponsable   = "";
+    private List<Requerimiento> _repLista         = new();
+    private List<Seguimiento>   _repSeguimientos  = new();
+    private bool   _repGenerado      = false;
+    private bool   _generandoReporte = false;
+    private string _repMensaje       = "";
+    private bool   _repMensajeOk     = false;
+
+    private bool EsMensajeError(string id) =>
+        !_mensajeCambioOk.GetValueOrDefault(id, false);
+
+    private bool EsAsignacionOk(string id) =>
+        _mensajeAsignacionOk.GetValueOrDefault(id);
+
+    private DateTime? RepFechaDesde =>
+        DateTime.TryParse(_repFechaDesdeStr, out var d) ? d : (DateTime?)null;
+    private DateTime? RepFechaHasta =>
+        DateTime.TryParse(_repFechaHastaStr, out var d) ? d : (DateTime?)null;
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        _pendientes = await DbService.GetAllRequerimientosAsync("Pendiente");
+        _enProceso  = await DbService.GetAllRequerimientosAsync("En Proceso");
+
+        // Solo Personal Operativo activo para el selector de asignación
+        _personalOperativo = (await DbService.GetAllUsersAsync())
+            .Where(u => u.Estado == "Activo" && u.Rol == "Personal Operativo")
+            .ToList();
+
+        // Responsable actual por requerimiento (último seguimiento)
+        var segs = await DbService.GetAllSeguimientosAsync();
+        _ultimoResponsable = segs
+            .GroupBy(s => s.IdRequerimiento)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(s => s.FechaAsignacion).First().AsignadoNombre);
+
+        _loading = false;
+        StateHasChanged();
+    }
+
+    // ── F4.1 Asignar Requerimiento ───────────────────────────────────────────
+    private void IniciarAsignacion(Requerimiento r)
+    {
+        _asignando[r.IdRequerimiento]             = true;
+        _responsableSeleccionado[r.IdRequerimiento] = "";
+        _observacionAsignacion[r.IdRequerimiento]  = "";
+        _mensajeAsignacion.Remove(r.IdRequerimiento);
+        StateHasChanged();
+    }
+
+    private void CancelarAsignacion(string id)
+    {
+        _asignando[id] = false;
+        StateHasChanged();
+    }
+
+    private async Task ConfirmarAsignacion(Requerimiento r)
+    {
+        string responsableId = _responsableSeleccionado.GetValueOrDefault(r.IdRequerimiento, "");
+        if (string.IsNullOrEmpty(responsableId))
+        {
+            _mensajeAsignacion[r.IdRequerimiento]   = "Debe seleccionar un responsable.";
+            _mensajeAsignacionOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+            return;
+        }
+
+        var seguimiento = new Seguimiento
+        {
+            IdSeguimiento     = $"SEG{DateTime.Now:yyMMddHHmmss}",
+            IdRequerimiento   = r.IdRequerimiento,
+            IdUsuarioAsignado = responsableId,
+            EstadoAsignacion  = "Asignado",
+            Observacion       = string.IsNullOrWhiteSpace(_observacionAsignacion.GetValueOrDefault(r.IdRequerimiento))
+                                    ? "Sin observaciones" : _observacionAsignacion[r.IdRequerimiento]
+        };
+
+        try
+        {
+            bool ok = await DbService.AsignarResponsableAsync(seguimiento);
+            if (ok)
+            {
+                // Paso 10: confirmar asignación exitosa
+                _mensajeAsignacion[r.IdRequerimiento]   = "Responsable asignado. Estado actualizado a En Proceso.";
+                _mensajeAsignacionOk[r.IdRequerimiento] = true;
+                _asignando[r.IdRequerimiento]            = false;
+                StateHasChanged();
+                await Task.Delay(1800);
+                await Cargar();
+            }
+        }
+        catch (InvalidOperationException iex)
+        {
+            // E2: requerimiento no encontrado / E4: ya asignado
+            _mensajeAsignacion[r.IdRequerimiento]   = iex.Message;
+            _mensajeAsignacionOk[r.IdRequerimiento] = false;
+            _asignando[r.IdRequerimiento]            = false;
+            StateHasChanged();
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: sin conexión a la base de datos
+            _mensajeAsignacion[r.IdRequerimiento]   = "Consultar con el administrador del sistema.";
+            _mensajeAsignacionOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _mensajeAsignacion[r.IdRequerimiento]   = $"Error: {ex.Message}";
+            _mensajeAsignacionOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── F4.2 Actualizar Estado ───────────────────────────────────────────────
+    private void IniciarCambioEstado(Requerimiento r)
+    {
+        _cambiandoEstado[r.IdRequerimiento]   = true;
+        _nuevoEstado[r.IdRequerimiento]        = r.Estado;
+        _observacionCambio[r.IdRequerimiento]  = "";
+        _mensajeCambio.Remove(r.IdRequerimiento);
+        _mensajeCambioOk.Remove(r.IdRequerimiento);
+        StateHasChanged();
+    }
+
+    private void CancelarCambioEstado(string id)
+    {
+        _cambiandoEstado[id] = false;
+        _mensajeCambio.Remove(id);
+        _mensajeCambioOk.Remove(id);
+        StateHasChanged();
+    }
+
+    private static readonly string[] _estadosValidos = { "Pendiente", "En Proceso", "Resuelto" };
+
+    private async Task ConfirmarCambioEstado(Requerimiento r)
+    {
+        string nuevoEstado = _nuevoEstado.GetValueOrDefault(r.IdRequerimiento, "");
+        string obs = (_observacionCambio.GetValueOrDefault(r.IdRequerimiento, "")).Trim();
+
+        // E2: estado inválido o vacío
+        if (string.IsNullOrWhiteSpace(nuevoEstado) || !_estadosValidos.Contains(nuevoEstado))
+        {
+            _mensajeCambio[r.IdRequerimiento]   = "Seleccione un estado válido.";
+            _mensajeCambioOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+            return;
+        }
+
+        // Observación obligatoria
+        if (string.IsNullOrWhiteSpace(obs))
+        {
+            _mensajeCambio[r.IdRequerimiento]   = "La observación es obligatoria para registrar el cambio.";
+            _mensajeCambioOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+            return;
+        }
+
+        // E4: Resuelto requiere evidencia previa
+        if (nuevoEstado == "Resuelto")
+        {
+            var evidencias = await DbService.GetEvidenciasByRequerimientoAsync(r.IdRequerimiento);
+            if (evidencias.Count == 0)
+            {
+                _mensajeCambio[r.IdRequerimiento]   = "Para cerrar el requerimiento debe adjuntar evidencia.";
+                _mensajeCambioOk[r.IdRequerimiento] = false;
+                StateHasChanged();
+                return;
+            }
+        }
+
+        try
+        {
+            bool ok = await DbService.RegistrarCambioEstadoAsync(
+                r.IdRequerimiento, nuevoEstado, obs, Session.UsuarioActual!.IdUsuario);
+
+            if (ok)
+            {
+                // Paso 10: confirmar actualización exitosa
+                _mensajeCambio[r.IdRequerimiento]   = $"Estado actualizado a '{nuevoEstado}' correctamente.";
+                _mensajeCambioOk[r.IdRequerimiento] = true;
+                _cambiandoEstado[r.IdRequerimiento]  = false;
+                StateHasChanged();
+                await Task.Delay(1500);
+                await Cargar();
+            }
+            else
+            {
+                // E3: requerimiento no encontrado en la BD
+                _mensajeCambio[r.IdRequerimiento]   = "No se encontró el requerimiento seleccionado.";
+                _mensajeCambioOk[r.IdRequerimiento] = false;
+                StateHasChanged();
+            }
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: sin conexión a la base de datos
+            _mensajeCambio[r.IdRequerimiento]   = "Consultar con el administrador del sistema.";
+            _mensajeCambioOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _mensajeCambio[r.IdRequerimiento]   = $"Error: {ex.Message}";
+            _mensajeCambioOk[r.IdRequerimiento] = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── F4.3 Generar Reporte ─────────────────────────────────────────────────
+    private async Task GenerarReporte()
+    {
+        // E2: rango de fechas inválido
+        if (RepFechaDesde.HasValue && RepFechaHasta.HasValue && RepFechaDesde > RepFechaHasta)
+        {
+            _repMensaje   = "Ingrese criterios válidos para generar el reporte.";
+            _repMensajeOk = false;
+            StateHasChanged();
+            return;
+        }
+
+        _repMensaje       = "";
+        _repGenerado      = false;
+        _generandoReporte = true;
+        StateHasChanged();
+
+        try
+        {
+            _repLista = await DbService.GetAllRequerimientosAsync(
+                filtroEstado:      string.IsNullOrEmpty(_repEstado)        ? null : _repEstado,
+                filtroCategoria:   string.IsNullOrEmpty(_repCategoria)     ? null : _repCategoria,
+                filtroResponsable: string.IsNullOrEmpty(_repResponsable)   ? null : _repResponsable,
+                fechaDesde:        RepFechaDesde,
+                fechaHasta:        RepFechaHasta);
+
+            _repSeguimientos = await DbService.GetAllSeguimientosAsync(
+                filtroResponsable: string.IsNullOrEmpty(_repResponsable)   ? null : _repResponsable,
+                filtroEstado:      string.IsNullOrEmpty(_repEstado)        ? null : _repEstado,
+                fechaDesde:        RepFechaDesde,
+                fechaHasta:        RepFechaHasta);
+
+            // E3: sin datos para los filtros aplicados
+            if (_repLista.Count == 0 && _repSeguimientos.Count == 0)
+            {
+                _repMensaje   = "No hay información disponible para el reporte solicitado.";
+                _repMensajeOk = false;
+            }
+            else
+            {
+                _repGenerado = true;
+            }
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: sin conexión a la base de datos
+            _repMensaje   = "Consultar con el administrador del sistema.";
+            _repMensajeOk = false;
+        }
+        catch (Exception ex)
+        {
+            _repMensaje   = $"Error: {ex.Message}";
+            _repMensajeOk = false;
+        }
+        finally
+        {
+            _generandoReporte = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ExportarReporte()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title    = "Exportar reporte",
+            Filter   = "Archivo CSV (*.csv)|*.csv",
+            FileName = $"reporte_{DateTime.Now:yyyyMMdd_HHmm}.csv"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("REQUERIMIENTOS");
+        sb.AppendLine("ID,Título,Categoría,Prioridad,Estado,Creado por,Fecha");
+        foreach (var r in _repLista)
+            sb.AppendLine($"\"{r.IdRequerimiento}\",\"{r.Titulo}\",\"{r.Categoria}\"," +
+                          $"\"{r.Prioridad}\",\"{r.Estado}\",\"{r.CreadorNombre}\"," +
+                          $"\"{r.FechaRequerimiento:dd/MM/yyyy}\"");
+
+        sb.AppendLine();
+        sb.AppendLine("HISTORIAL DE SEGUIMIENTO");
+        sb.AppendLine("Fecha,Requerimiento,Responsable,Estado,Observación");
+        foreach (var s in _repSeguimientos)
+            sb.AppendLine($"\"{s.FechaAsignacion:dd/MM/yy HH:mm}\"," +
+                          $"\"{s.IdRequerimiento} - {s.RequerimientoTitulo}\"," +
+                          $"\"{s.AsignadoNombre}\",\"{s.EstadoAsignacion}\"," +
+                          $"\"{s.Observacion}\"");
+
+        await File.WriteAllTextAsync(dlg.FileName, sb.ToString(), Encoding.UTF8);
+        _repMensaje   = $"Reporte exportado: {Path.GetFileName(dlg.FileName)}";
+        _repMensajeOk = true;
+        StateHasChanged();
+    }
+
+    private void LimpiarFiltrosReporte()
+    {
+        _repFechaDesdeStr = "";
+        _repFechaHastaStr = "";
+        _repCategoria     = "";
+        _repEstado        = "";
+        _repResponsable   = "";
+        _repGenerado      = false;
+        _repMensaje       = "";
+        _repMensajeOk     = false;
+        _repLista         = new();
+        _repSeguimientos  = new();
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,269 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<div class="create-req-grid">
+    <!-- Columna izquierda: formulario -->
+    <div class="card">
+        <h2 style="font-size:1.1rem; font-weight:700; color:#1E293B; margin-bottom:24px;">Datos del Requerimiento</h2>
+
+        @if (!string.IsNullOrEmpty(_mensaje))
+        {
+            <div style="padding:12px 16px; border-radius:8px; margin-bottom:16px; font-size:0.88rem;
+                        background:@(_exito ? "#e8f5e9" : "#ffebee");
+                        border-left:4px solid @(_exito ? "#4CAF50" : "#E53935");
+                        color:@(_exito ? "#2e7d32" : "#E53935");">
+                @_mensaje
+            </div>
+        }
+
+        <div class="form-group">
+            <label class="form-label" for="titulo">Título del Requerimiento <span style="color:#E53935;">*</span></label>
+            <input class="form-control" id="titulo" type="text"
+                   placeholder="Ej: Fuga de agua en baño del 2do piso"
+                   @bind="_titulo" maxlength="150" />
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div class="form-group">
+                <label class="form-label" for="categoria">Categoría <span style="color:#E53935;">*</span></label>
+                <select class="form-control" id="categoria" @bind="_categoria">
+                    <option value="">— Seleccione —</option>
+                    <option value="Infraestructura">Infraestructura</option>
+                    <option value="Mantenimiento">Mantenimiento</option>
+                    <option value="Limpieza">Limpieza</option>
+                    <option value="Cocina">Cocina</option>
+                    <option value="Suministros">Suministros</option>
+                    <option value="Otros">Otros</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="prioridad">Prioridad <span style="color:#E53935;">*</span></label>
+                <select class="form-control" id="prioridad" @bind="_prioridad">
+                    <option value="Media">Media</option>
+                    <option value="Alta">Alta</option>
+                    <option value="Baja">Baja</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="ubicacion">Ubicación Interna <span style="color:#E53935;">*</span></label>
+            <input class="form-control" id="ubicacion" type="text"
+                   placeholder="Ej: Pabellón B, 2do piso, Baño 01"
+                   @bind="_ubicacion" maxlength="150" />
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="descripcion">
+                Descripción <span style="color:#E53935;">*</span>
+                <span style="font-weight:400; color:#94A3B8; font-size:0.78rem;">(No incluya datos médicos, clínicos ni nombres de residentes)</span>
+            </label>
+            <textarea class="form-control" id="descripcion" rows="4"
+                      placeholder="Describa el problema con detalle..."
+                      value="@_descripcion"
+                      @oninput="ValidarPrivacidad" maxlength="1000"
+                      style="resize:vertical;"></textarea>
+            @if (!string.IsNullOrEmpty(_privacyWarning))
+            {
+                <div class="privacy-banner" style="margin-top:8px;">
+                    <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    @_privacyWarning
+                </div>
+            }
+            <small style="font-size:0.78rem; color:#94A3B8;">@_descripcion.Length / 1000 caracteres</small>
+        </div>
+
+        <div class="form-actions-row">
+            <button class="btn btn-outline" @onclick="Limpiar">Limpiar</button>
+            <button class="btn btn-primary"
+                    @onclick="Guardar"
+                    disabled="@(_guardando || !string.IsNullOrEmpty(_privacyWarning))">
+                @if (_guardando) { <span>Guardando...</span> }
+                else { <span>Guardar Requerimiento</span> }
+            </button>
+        </div>
+    </div>
+
+    <!-- Columna derecha: evidencia + aviso privacidad -->
+    <div style="display:flex; flex-direction:column; gap:24px;">
+        <div class="card">
+            <h3 style="font-size:0.95rem; font-weight:700; color:#1E293B; margin-bottom:16px;">Evidencia Inicial</h3>
+            <div class="drag-drop-zone" @onclick="TriggerFileInput">
+                @if (!string.IsNullOrEmpty(_archivoSeleccionado))
+                {
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="48" height="48" style="color:#4CAF50;">
+                        <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+                    </svg>
+                    <p class="drag-drop-title" style="color:#4CAF50;">Archivo seleccionado</p>
+                    <p class="drag-drop-subtitle">@System.IO.Path.GetFileName(_archivoSeleccionado)</p>
+                    <button class="btn btn-outline" style="font-size:0.8rem; padding:6px 12px; margin-top:4px;"
+                            @onclick:stopPropagation="true" @onclick="LimpiarArchivo">
+                        Quitar archivo
+                    </button>
+                }
+                else
+                {
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="48" height="48">
+                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                        <polyline points="17 8 12 3 7 8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <p class="drag-drop-title">Haga clic para adjuntar</p>
+                    <p class="drag-drop-subtitle">JPG, PNG o PDF — máx. 10 MB (opcional)</p>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(_archivoSeleccionado))
+            {
+                <div class="form-group" style="margin-top:12px;">
+                    <label class="form-label">Descripción de la evidencia</label>
+                    <input class="form-control" type="text"
+                           placeholder="Descripción breve..."
+                           @bind="_descEvidencia" />
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private string _titulo = "";
+    private string _categoria = "";
+    private string _prioridad = "Media";
+    private string _ubicacion = "";
+    private string _descripcion = "";
+    private string _archivoSeleccionado = "";
+    private string _descEvidencia = "";
+    private string _privacyWarning = "";
+    private string _mensaje = "";
+    private bool _exito = false;
+    private bool _guardando = false;
+    private bool _intentado = false;
+
+    private void ValidarPrivacidad(ChangeEventArgs e)
+    {
+        _descripcion = e.Value?.ToString() ?? "";
+        if (PrivacyFilter.ContainsSensitiveData(_descripcion, out string reason))
+            _privacyWarning = reason;
+        else
+            _privacyWarning = "";
+    }
+
+    private async Task TriggerFileInput()
+    {
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Seleccionar evidencia",
+                Filter = "Imágenes y Documentos|*.jpg;*.jpeg;*.png;*.pdf|Imágenes|*.jpg;*.jpeg;*.png|Todos|*.*",
+                Multiselect = false
+            };
+
+            if (dialog.ShowDialog() == true)
+            {
+                var info = new System.IO.FileInfo(dialog.FileName);
+                if (info.Length > 10 * 1024 * 1024)
+                {
+                    _mensaje = "El archivo supera el límite de 10 MB permitido.";
+                    _exito = false;
+                }
+                else
+                {
+                    _archivoSeleccionado = dialog.FileName;
+                    _mensaje = "";
+                }
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task Guardar()
+    {
+        _intentado = true;
+        _mensaje = "";
+
+        if (string.IsNullOrWhiteSpace(_titulo) || string.IsNullOrWhiteSpace(_categoria) ||
+            string.IsNullOrWhiteSpace(_descripcion) || string.IsNullOrWhiteSpace(_ubicacion))
+        {
+            _mensaje = "Complete todos los campos obligatorios marcados con *.";
+            _exito = false;
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(_privacyWarning))
+        {
+            _mensaje = "No puede guardar porque la descripción contiene datos sensibles (RNF3).";
+            _exito = false;
+            return;
+        }
+
+        _guardando = true;
+        StateHasChanged();
+
+        try
+        {
+            var idReq = $"REQ{DateTime.Now:yyMMddHHmmss}";
+            var req = new Requerimiento
+            {
+                IdRequerimiento = idReq,
+                Titulo = _titulo.Trim(),
+                Descripcion = _descripcion.Trim(),
+                Categoria = _categoria,
+                Prioridad = _prioridad,
+                Ubicacion = _ubicacion.Trim(),
+                IdUsuario = Session.UsuarioActual!.IdUsuario
+            };
+
+            bool ok = await DbService.CreateRequerimientoAsync(req);
+
+            if (ok && !string.IsNullOrEmpty(_archivoSeleccionado))
+            {
+                var evidencia = new Evidencia
+                {
+                    IdEvidencia = $"EVI{DateTime.Now:yyMMddHHmmss}",
+                    IdRequerimiento = idReq,
+                    TipoEvidencia = _archivoSeleccionado.EndsWith(".png") || _archivoSeleccionado.EndsWith(".jpg") || _archivoSeleccionado.EndsWith(".jpeg") ? "Foto" : "Documento",
+                    Descripcion = string.IsNullOrWhiteSpace(_descEvidencia) ? "Evidencia inicial" : _descEvidencia,
+                    MomentoEvidencia = "Inicial",
+                    IdUsuario = Session.UsuarioActual!.IdUsuario
+                };
+                await DbService.SaveEvidenciaAsync(evidencia, _archivoSeleccionado);
+            }
+
+            if (ok)
+            {
+                _mensaje = $"¡Requerimiento {idReq} registrado exitosamente!";
+                _exito = true;
+                Limpiar();
+                await Task.Delay(1500);
+                await OnGuardado.InvokeAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _mensaje = $"Error al guardar: {ex.Message}";
+            _exito = false;
+        }
+        finally
+        {
+            _guardando = false;
+            StateHasChanged();
+        }
+    }
+
+    private void LimpiarArchivo()
+    {
+        _archivoSeleccionado = "";
+        _descEvidencia = "";
+    }
+
+    private void Limpiar()
+    {
+        _titulo = _categoria = _ubicacion = _descripcion = _archivoSeleccionado = _descEvidencia = "";
+        _prioridad = "Media";
+        _privacyWarning = "";
+        _intentado = false;
+    }
+}

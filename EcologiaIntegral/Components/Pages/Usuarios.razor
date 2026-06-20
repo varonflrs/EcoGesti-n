@@ -1,0 +1,394 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<!-- Barra superior: búsqueda + botón nuevo -->
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; flex-wrap:wrap; gap:12px;">
+    <input class="form-control" type="text" placeholder="Buscar por nombre, correo o rol..."
+           style="max-width:360px;"
+           @oninput="OnBusquedaChange" />
+    <button class="btn btn-primary" @onclick='() => { _showForm = !_showForm; _formMsg = ""; }'>
+        @(_showForm ? "Cancelar" : "+ Nuevo Usuario")
+    </button>
+</div>
+
+<!-- Formulario de creación -->
+@if (_showForm)
+{
+    <div class="card" style="margin-bottom:24px;">
+        <h2 style="font-size:1rem; font-weight:700; color:#1E293B; margin-bottom:20px;">Registrar Nuevo Usuario</h2>
+
+        @if (!string.IsNullOrEmpty(_formMsg))
+        {
+            <div style="padding:12px 16px; border-radius:8px; margin-bottom:16px; font-size:0.88rem;
+                        background:@(_formOk ? "#e8f5e9" : "#ffebee");
+                        border-left:4px solid @(_formOk ? "#4CAF50" : "#E53935");
+                        color:@(_formOk ? "#2e7d32" : "#E53935");">
+                @_formMsg
+            </div>
+        }
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div class="form-group">
+                <label class="form-label">Nombre <span style="color:#E53935;">*</span></label>
+                <input class="form-control" type="text" placeholder="Nombre" @bind="_nuNombre" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Apellido <span style="color:#E53935;">*</span></label>
+                <input class="form-control" type="text" placeholder="Apellido" @bind="_nuApellido" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Correo <span style="color:#E53935;">*</span></label>
+                <input class="form-control" type="email" placeholder="correo@institución.ec" @bind="_nuCorreo" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Teléfono</label>
+                <input class="form-control" type="text" placeholder="09XXXXXXXX" @bind="_nuTelefono" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Rol <span style="color:#E53935;">*</span></label>
+                <select class="form-control" @bind="_nuRol">
+                    <option value="Personal Operativo">Personal Operativo</option>
+                    <option value="Administrador">Administrador</option>
+                </select>
+            </div>
+            <div class="form-group" style="grid-column:span 2;">
+                <label class="form-label">Contraseña Inicial <span style="color:#E53935;">*</span></label>
+                <input class="form-control" type="password" placeholder="Mínimo 6 caracteres" @bind="_nuPass" />
+            </div>
+        </div>
+
+        <div class="form-actions-row">
+            <button class="btn btn-outline" @onclick="() => _showForm = false">Cancelar</button>
+            <button class="btn btn-primary" @onclick="GuardarUsuario">Guardar Usuario</button>
+        </div>
+    </div>
+}
+
+<!-- Tabla -->
+@if (_loading)
+{
+    <div style="display:flex; align-items:center; justify-content:center; height:40vh; color:#64748B;">
+        <p>Cargando...</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-wrapper">
+            <table class="modern-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombre completo</th>
+                        <th>Correo</th>
+                        <th>Rol</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in _usuarios)
+                    {
+                        <!-- Fila principal -->
+                        <tr style="@(_editandoId == u.IdUsuario ? "background:#eff6ff;" : "")">
+                            <td><code style="font-size:0.8rem; color:#1F4E79; font-weight:600;">@u.IdUsuario</code></td>
+                            <td style="font-weight:500; color:#1E293B;">@u.Nombre @u.Apellido</td>
+                            <td style="color:#64748B;">@u.Correo</td>
+                            <td>
+                                @if (u.Rol == "Administrador")
+                                { <span class="badge" style="background:#eff6ff; color:#1F4E79;">@u.Rol</span> }
+                                else
+                                { <span class="badge" style="background:#f1f5f9; color:#475569;">@u.Rol</span> }
+                            </td>
+                            <td>
+                                @if (u.Estado == "Activo")
+                                { <span class="badge badge-resuelto">@u.Estado</span> }
+                                else
+                                { <span class="badge badge-alta">@u.Estado</span> }
+                            </td>
+                            <td>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                    @if (_editandoId != u.IdUsuario)
+                                    {
+                                        <button class="btn btn-outline" style="font-size:0.8rem; padding:5px 10px;"
+                                                @onclick="() => IniciarEdicion(u)">
+                                            Editar
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-outline" style="font-size:0.8rem; padding:5px 10px;"
+                                                @onclick="CancelarEdicion">
+                                            Cerrar
+                                        </button>
+                                    }
+                                    @if (u.IdUsuario != Session.UsuarioActual?.IdUsuario)
+                                    {
+                                        <button class="btn btn-outline"
+                                                style="font-size:0.8rem; padding:5px 10px;
+                                                       @(u.Estado == "Activo" ? "border-color:#E53935; color:#E53935;" : "border-color:#4CAF50; color:#4CAF50;")"
+                                                @onclick="() => ToggleEstado(u)">
+                                            @(u.Estado == "Activo" ? "Desactivar" : "Activar")
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span style="font-size:0.78rem; color:#94A3B8;">sesión activa</span>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+
+                        <!-- Fila de mensaje de error al toggle -->
+                        @if (!string.IsNullOrEmpty(_toggleMsg.GetValueOrDefault(u.IdUsuario)))
+                        {
+                            <tr>
+                                <td colspan="6" style="padding:10px 18px; background:#ffebee;
+                                                       border-left:4px solid #E53935;
+                                                       font-size:0.83rem; color:#E53935;">
+                                    @_toggleMsg[u.IdUsuario]
+                                </td>
+                            </tr>
+                        }
+
+                        <!-- Fila de edición inline -->
+                        @if (_editandoId == u.IdUsuario)
+                        {
+                            <tr>
+                                <td colspan="6" style="padding:0; border-bottom:2px solid #1F4E79; background:#F8FAFC;">
+                                    <div style="padding:20px; display:flex; flex-direction:column; gap:14px;">
+                                        <p style="font-size:0.85rem; font-weight:700; color:#1F4E79; margin:0;">
+                                            Editando: @u.IdUsuario
+                                        </p>
+
+                                        @if (!string.IsNullOrEmpty(_editMsg))
+                                        {
+                                            <div style="padding:10px 14px; border-radius:6px; font-size:0.83rem;
+                                                        background:@(_editOk ? "#e8f5e9" : "#ffebee");
+                                                        border-left:4px solid @(_editOk ? "#4CAF50" : "#E53935");
+                                                        color:@(_editOk ? "#2e7d32" : "#E53935");">
+                                                @_editMsg
+                                            </div>
+                                        }
+
+                                        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;">
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Nombre <span style="color:#E53935;">*</span></label>
+                                                <input class="form-control" type="text" @bind="_editNombre" />
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Apellido <span style="color:#E53935;">*</span></label>
+                                                <input class="form-control" type="text" @bind="_editApellido" />
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Correo <span style="color:#E53935;">*</span></label>
+                                                <input class="form-control" type="email" @bind="_editCorreo" />
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Teléfono</label>
+                                                <input class="form-control" type="text" @bind="_editTelefono" />
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label">Rol <span style="color:#E53935;">*</span></label>
+                                                <select class="form-control" @bind="_editRol">
+                                                    <option value="Personal Operativo">Personal Operativo</option>
+                                                    <option value="Administrador">Administrador</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div style="display:flex; gap:8px; justify-content:flex-end;">
+                                            <button class="btn btn-outline" @onclick="CancelarEdicion">Cancelar</button>
+                                            <button class="btn btn-primary" @onclick="() => GuardarEdicion(u)">Guardar cambios</button>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p style="font-size:0.8rem; color:#94A3B8; margin-top:12px; padding:0 4px;">
+            @_usuarios.Count usuario(s)
+            @(!string.IsNullOrEmpty(_busqueda) ? $"encontrado(s) para \"{_busqueda}\"" : "en el sistema")
+        </p>
+    </div>
+}
+
+@code {
+    private List<Usuario> _usuarios = new();
+    private bool _loading = true;
+    private bool _showForm = false;
+    private string _busqueda = "";
+
+    // Campos nuevo usuario
+    private string _nuNombre = "", _nuApellido = "", _nuCorreo = "",
+                   _nuTelefono = "", _nuRol = "Personal Operativo", _nuPass = "";
+    private string _formMsg = "";
+    private bool _formOk = false;
+
+    // Estado edición inline
+    private string? _editandoId = null;
+    private string _editNombre = "", _editApellido = "", _editCorreo = "",
+                   _editTelefono = "", _editRol = "";
+    private string _editMsg = "";
+    private bool _editOk = false;
+
+    // Mensajes de error por fila (toggle estado)
+    private Dictionary<string, string> _toggleMsg = new();
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+        _usuarios = await DbService.GetAllUsersAsync(_busqueda);
+        _toggleMsg.Clear();
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task OnBusquedaChange(ChangeEventArgs e)
+    {
+        _busqueda = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    // ── F1.1 Crear ──────────────────────────────────────────────────────────
+    private async Task GuardarUsuario()
+    {
+        _formMsg = "";
+        if (string.IsNullOrWhiteSpace(_nuNombre) ||
+            string.IsNullOrWhiteSpace(_nuApellido) || string.IsNullOrWhiteSpace(_nuCorreo) ||
+            string.IsNullOrWhiteSpace(_nuPass))
+        {
+            _formMsg = "Complete todos los campos obligatorios.";
+            _formOk = false;
+            return;
+        }
+        if (_nuPass.Length < 6)
+        {
+            _formMsg = "La contraseña debe tener al menos 6 caracteres.";
+            _formOk = false;
+            return;
+        }
+
+        try
+        {
+            var u = new Usuario
+            {
+                IdUsuario  = "",   // generado automáticamente en CreateUserAsync
+                Nombre     = _nuNombre.Trim(),
+                Apellido   = _nuApellido.Trim(),
+                Correo     = _nuCorreo.Trim().ToLower(),
+                Telefono   = _nuTelefono.Trim(),
+                Rol        = _nuRol,
+                Estado     = "Activo",
+                ContrasenaHash = _nuPass
+            };
+
+            bool ok = await DbService.CreateUserAsync(u);
+            if (ok)
+            {
+                _formMsg = $"Usuario {u.IdUsuario} creado exitosamente.";
+                _formOk = true;
+                _nuNombre = _nuApellido = _nuCorreo = _nuTelefono = _nuPass = "";
+                await Cargar();
+            }
+        }
+        catch (InvalidOperationException iex)   // correo duplicado
+        {
+            _formMsg = iex.Message;
+            _formOk = false;
+        }
+        catch (Exception ex)
+        {
+            _formMsg = $"Error: {ex.Message}";
+            _formOk = false;
+        }
+    }
+
+    // ── F1.2 Editar ─────────────────────────────────────────────────────────
+    private void IniciarEdicion(Usuario u)
+    {
+        _editandoId  = u.IdUsuario;
+        _editNombre  = u.Nombre;
+        _editApellido = u.Apellido;
+        _editCorreo  = u.Correo;
+        _editTelefono = u.Telefono ?? "";
+        _editRol     = u.Rol;
+        _editMsg     = "";
+        _editOk      = false;
+        StateHasChanged();
+    }
+
+    private void CancelarEdicion()
+    {
+        _editandoId = null;
+        _editMsg    = "";
+        StateHasChanged();
+    }
+
+    private async Task GuardarEdicion(Usuario u)
+    {
+        _editMsg = "";
+        if (string.IsNullOrWhiteSpace(_editNombre) || string.IsNullOrWhiteSpace(_editApellido) ||
+            string.IsNullOrWhiteSpace(_editCorreo))
+        {
+            _editMsg = "Nombre, apellido y correo son obligatorios.";
+            _editOk = false;
+            return;
+        }
+
+        try
+        {
+            var actualizado = new Usuario
+            {
+                IdUsuario = u.IdUsuario,
+                Nombre    = _editNombre.Trim(),
+                Apellido  = _editApellido.Trim(),
+                Correo    = _editCorreo.Trim().ToLower(),
+                Telefono  = _editTelefono.Trim(),
+                Rol       = _editRol
+            };
+
+            bool ok = await DbService.UpdateUserAsync(actualizado);
+            if (ok)
+            {
+                _editMsg = "Datos actualizados correctamente.";
+                _editOk = true;
+                await Task.Delay(800);
+                _editandoId = null;
+                await Cargar();
+            }
+        }
+        catch (Exception ex)
+        {
+            _editMsg = $"Error: {ex.Message}";
+            _editOk = false;
+        }
+    }
+
+    // ── F1.3 Activar / Desactivar ───────────────────────────────────────────
+    private async Task ToggleEstado(Usuario u)
+    {
+        _toggleMsg.Remove(u.IdUsuario);
+
+        if (u.Estado == "Activo")
+        {
+            bool tieneActivas = await DbService.CheckUsuarioTieneTareasActivasAsync(u.IdUsuario);
+            if (tieneActivas)
+            {
+                _toggleMsg[u.IdUsuario] =
+                    "No se puede desactivar: el usuario tiene requerimientos asignados activos.";
+                StateHasChanged();
+                return;
+            }
+        }
+
+        await DbService.UpdateUserStatusAsync(u.IdUsuario, u.Estado == "Activo" ? "Inactivo" : "Activo");
+        await Cargar();
+    }
+}

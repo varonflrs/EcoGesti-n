@@ -1,0 +1,377 @@
+@inject DatabaseService DbService
+@using System.Diagnostics
+@using System.IO
+
+<!-- ── Barra de búsqueda siempre visible ──────────────────────────────── -->
+<div class="card" style="margin-bottom:20px; padding:16px 20px;">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <div style="flex:1; min-width:220px;">
+            <input class="form-control" type="text"
+                   placeholder="Buscar por código, título o usuario..."
+                   @bind="_busqueda"
+                   style="height:38px;" />
+        </div>
+        <button class="btn btn-outline" style="white-space:nowrap; height:38px;"
+                @onclick="ToggleFiltros">
+            Filtros @(_mostrarFiltros ? "▲" : "▼")
+        </button>
+        <button class="btn btn-primary" style="white-space:nowrap; height:38px;"
+                @onclick="Buscar" disabled="@_buscando">
+            @(_buscando ? "Buscando..." : "Buscar")
+        </button>
+        @if (HayFiltrosActivos)
+        {
+            <button class="btn btn-outline" style="font-size:0.82rem; height:38px;"
+                    @onclick="LimpiarFiltros">
+                Limpiar
+            </button>
+        }
+    </div>
+
+    @if (_mostrarFiltros)
+    {
+        <div style="margin-top:14px; padding-top:14px; border-top:1px solid #E2E8F0;">
+            <p style="font-size:0.82rem; font-weight:600; color:#64748B; margin:0 0 12px 0;">Filtrar resultados</p>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:12px; align-items:flex-end;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Tipo de evidencia</label>
+                    <select class="form-control" @bind="_pTipo">
+                        <option value="">— Todos —</option>
+                        <option value="Foto">Foto</option>
+                        <option value="Documento">Documento</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Fecha desde</label>
+                    <input class="form-control" type="date"
+                           value="@_pFechaDesdeStr"
+                           @onchange="e => _pFechaDesdeStr = e.Value?.ToString() ?? string.Empty" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Fecha hasta</label>
+                    <input class="form-control" type="date"
+                           value="@_pFechaHastaStr"
+                           @onchange="e => _pFechaHastaStr = e.Value?.ToString() ?? string.Empty" />
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- ── Controles de ordenación ────────────────────────────────────────── -->
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+    <div style="display:flex; align-items:center; gap:8px; font-size:0.85rem; color:#64748B; flex-wrap:wrap;">
+        <span style="font-weight:600;">Ordenar por:</span>
+        <button @onclick='() => SetSort("fecha")'
+                style="padding:5px 12px; border-radius:20px; font-size:0.82rem; border:1px solid; cursor:pointer;
+                       @(_sortBy=="fecha" ? "background:#1F4E79; color:white; border-color:#1F4E79;" : "background:white; color:#475569; border-color:#E2E8F0;")">
+            Fecha @(_sortBy=="fecha" ? (_sortAsc ? "↑" : "↓") : "")
+        </button>
+        <button @onclick='() => SetSort("requerimiento")'
+                style="padding:5px 12px; border-radius:20px; font-size:0.82rem; border:1px solid; cursor:pointer;
+                       @(_sortBy=="requerimiento" ? "background:#1F4E79; color:white; border-color:#1F4E79;" : "background:white; color:#475569; border-color:#E2E8F0;")">
+            Requerimiento @(_sortBy=="requerimiento" ? (_sortAsc ? "↑" : "↓") : "")
+        </button>
+        <button @onclick='() => SetSort("usuario")'
+                style="padding:5px 12px; border-radius:20px; font-size:0.82rem; border:1px solid; cursor:pointer;
+                       @(_sortBy=="usuario" ? "background:#1F4E79; color:white; border-color:#1F4E79;" : "background:white; color:#475569; border-color:#E2E8F0;")">
+            Usuario @(_sortBy=="usuario" ? (_sortAsc ? "↑" : "↓") : "")
+        </button>
+    </div>
+    <button class="btn btn-outline" style="font-size:0.85rem;" @onclick="CargarTodo">Actualizar</button>
+</div>
+
+<!-- ── Mensajes ────────────────────────────────────────────────────────── -->
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <div style="padding:12px 16px; border-radius:8px; margin-bottom:16px; font-size:0.88rem;
+                background:@(_msgOk ? "#e8f5e9" : "#ffebee");
+                border-left:4px solid @(_msgOk ? "#4CAF50" : "#E53935");
+                color:@(_msgOk ? "#2e7d32" : "#E53935");">
+        @_msg
+    </div>
+}
+
+<!-- ── Lista de evidencias ────────────────────────────────────────────── -->
+@if (_loading || _buscando)
+{
+    <div style="text-align:center; padding:48px; color:#94A3B8;">
+        <p style="font-size:0.9rem;">@(_buscando ? "Buscando evidencias..." : "Cargando evidencias...")</p>
+    </div>
+}
+else if (EvidenciasOrdenadas.Any())
+{
+    <div class="card">
+        <div class="table-wrapper">
+            <table class="modern-table">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Requerimiento</th>
+                        <th>Tipo</th>
+                        <th>Momento</th>
+                        <th>Descripción</th>
+                        <th>Usuario</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ev in EvidenciasOrdenadas)
+                    {
+                        <tr style="cursor:pointer; @(_detalle?.IdEvidencia == ev.IdEvidencia ? "background:#eff6ff;" : "")"
+                            @onclick="() => ToggleDetalle(ev)">
+                            <td style="font-size:0.82rem; color:#64748B; white-space:nowrap;">@ev.FechaRegistro.ToString("dd/MM/yy HH:mm")</td>
+                            <td>
+                                <code style="font-size:0.78rem; color:#1F4E79; font-weight:600;">@ev.IdRequerimiento</code>
+                                <p style="font-size:0.8rem; color:#475569; margin:2px 0 0 0;">@ev.RequerimientoTitulo</p>
+                            </td>
+                            <td><span class="badge" style="background:#eff6ff; color:#1F4E79; font-size:0.75rem;">@ev.TipoEvidencia</span></td>
+                            <td><span class="badge" style="background:#f1f5f9; color:#475569; font-size:0.75rem;">@ev.MomentoEvidencia</span></td>
+                            <td style="font-size:0.85rem; color:#1E293B; max-width:240px;">@ev.Descripcion</td>
+                            <td style="font-size:0.85rem; color:#64748B;">@ev.UsuarioNombre</td>
+                            <td>
+                                <button class="btn btn-outline" style="font-size:0.78rem; padding:3px 8px;"
+                                        @onclick:stopPropagation="true" @onclick="() => ToggleDetalle(ev)">
+                                    @(_detalle?.IdEvidencia == ev.IdEvidencia ? "Cerrar" : "Ver detalle")
+                                </button>
+                            </td>
+                        </tr>
+                        @if (_detalle?.IdEvidencia == ev.IdEvidencia)
+                        {
+                            <tr>
+                                <td colspan="7" style="padding:0; background:#F8FAFC; border-bottom:2px solid #1F4E79;">
+                                    @RenderDetalle(ev)
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p style="font-size:0.8rem; color:#94A3B8; margin-top:10px; padding:0 4px;">
+            @_lista.Count evidencia(s) encontrada(s)
+        </p>
+    </div>
+}
+else
+{
+    <div class="card" style="text-align:center; padding:48px; color:#94A3B8;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#CBD5E1" stroke-width="1.5" style="margin-bottom:12px;">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        @if (HayFiltrosActivos)
+        {
+            <p style="font-size:1rem; font-weight:600; margin-bottom:8px;">Sin resultados</p>
+            <p style="font-size:0.88rem;">No se encontraron evidencias con ese criterio.</p>
+        }
+        else
+        {
+            <p style="font-size:1rem; font-weight:600; margin-bottom:8px;">No hay evidencias disponibles.</p>
+            <p style="font-size:0.88rem;">No se encontraron evidencias registradas en el sistema.</p>
+        }
+    </div>
+}
+
+@code {
+    // ── Filtros de búsqueda ───────────────────────────────────────────────────
+    private string _busqueda       = "";
+    private string _pTipo          = "";
+    private string _pFechaDesdeStr = "";
+    private string _pFechaHastaStr = "";
+    private bool   _mostrarFiltros = false;
+
+    // ── Estado ────────────────────────────────────────────────────────────────
+    private List<Evidencia> _lista    = new();
+    private Evidencia?      _detalle  = null;
+    private bool   _loading   = false;
+    private bool   _buscando  = false;
+    private string _msg       = "";
+    private bool   _msgOk     = false;
+    private string _sortBy    = "fecha";
+    private bool   _sortAsc   = false;
+
+    // ── Propiedades calculadas ────────────────────────────────────────────────
+    private bool HayFiltrosActivos =>
+        !string.IsNullOrWhiteSpace(_busqueda)      ||
+        !string.IsNullOrWhiteSpace(_pTipo)          ||
+        !string.IsNullOrWhiteSpace(_pFechaDesdeStr) ||
+        !string.IsNullOrWhiteSpace(_pFechaHastaStr);
+
+    private DateTime? PFechaDesde =>
+        DateTime.TryParse(_pFechaDesdeStr, out var d) ? d : (DateTime?)null;
+    private DateTime? PFechaHasta =>
+        DateTime.TryParse(_pFechaHastaStr, out var d) ? d : (DateTime?)null;
+
+    private IEnumerable<Evidencia> EvidenciasOrdenadas => _sortBy switch
+    {
+        "requerimiento" => _sortAsc ? _lista.OrderBy(e => e.IdRequerimiento) : _lista.OrderByDescending(e => e.IdRequerimiento),
+        "usuario"       => _sortAsc ? _lista.OrderBy(e => e.UsuarioNombre)   : _lista.OrderByDescending(e => e.UsuarioNombre),
+        _               => _sortAsc ? _lista.OrderBy(e => e.FechaRegistro)   : _lista.OrderByDescending(e => e.FechaRegistro)
+    };
+
+    // ── Ciclo de vida ─────────────────────────────────────────────────────────
+    protected override async Task OnInitializedAsync() => await CargarTodo();
+
+    // ── Carga inicial: todas las evidencias ───────────────────────────────────
+    private async Task CargarTodo()
+    {
+        _loading = true;
+        _msg     = "";
+        _detalle = null;
+        StateHasChanged();
+        try
+        {
+            _lista = await DbService.GetAllEvidenciasAsync();
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            _msg   = "Consultar con el administrador del sistema.";
+            _msgOk = false;
+            _lista = new();
+        }
+        catch (Exception)
+        {
+            _msg   = "No se pudo cargar la información.";
+            _msgOk = false;
+            _lista = new();
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Búsqueda con filtros ──────────────────────────────────────────────────
+    private async Task Buscar()
+    {
+        _buscando = true;
+        _msg      = "";
+        _detalle  = null;
+        StateHasChanged();
+        try
+        {
+            _lista = await DbService.GetAllEvidenciasAsync(
+                busquedaTexto: string.IsNullOrWhiteSpace(_busqueda) ? null : _busqueda,
+                filtroTipo:    string.IsNullOrWhiteSpace(_pTipo)    ? null : _pTipo,
+                fechaDesde:    PFechaDesde,
+                fechaHasta:    PFechaHasta);
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            _msg   = "Consultar con el administrador del sistema.";
+            _msgOk = false;
+            _lista = new();
+        }
+        catch (Exception ex)
+        {
+            _msg   = $"Error: {ex.Message}";
+            _msgOk = false;
+            _lista = new();
+        }
+        finally
+        {
+            _buscando = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Controles de UI ───────────────────────────────────────────────────────
+    private void ToggleFiltros() => _mostrarFiltros = !_mostrarFiltros;
+
+    private async Task LimpiarFiltros()
+    {
+        _busqueda       = "";
+        _pTipo          = "";
+        _pFechaDesdeStr = "";
+        _pFechaHastaStr = "";
+        _msg            = "";
+        await CargarTodo();
+    }
+
+    private void SetSort(string campo)
+    {
+        if (_sortBy == campo)
+            _sortAsc = !_sortAsc;
+        else
+        {
+            _sortBy  = campo;
+            _sortAsc = campo != "fecha";
+        }
+        StateHasChanged();
+    }
+
+    // ── Detalle expandible ────────────────────────────────────────────────────
+    private void ToggleDetalle(Evidencia ev)
+    {
+        _detalle = (_detalle?.IdEvidencia == ev.IdEvidencia) ? null : ev;
+        StateHasChanged();
+    }
+
+    private RenderFragment RenderDetalle(Evidencia ev) => __builder =>
+    {
+        __builder.OpenElement(0, "div");
+        __builder.AddAttribute(1, "style", "padding:20px; display:flex; flex-direction:column; gap:12px;");
+
+        __builder.OpenElement(2, "div");
+        __builder.AddAttribute(3, "style", "display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px; margin-bottom:4px;");
+
+        void Campo(string label, string valor)
+        {
+            __builder.OpenElement(4, "div");
+            __builder.OpenElement(5, "p");
+            __builder.AddAttribute(6, "style", "font-size:0.72rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:2px;");
+            __builder.AddContent(7, label);
+            __builder.CloseElement();
+            __builder.OpenElement(8, "p");
+            __builder.AddAttribute(9, "style", "font-size:0.88rem; color:#1E293B; font-weight:500;");
+            __builder.AddContent(10, valor);
+            __builder.CloseElement();
+            __builder.CloseElement();
+        }
+
+        Campo("ID Evidencia",    ev.IdEvidencia);
+        Campo("Requerimiento",   $"{ev.IdRequerimiento} — {ev.RequerimientoTitulo}");
+        Campo("Tipo",            ev.TipoEvidencia);
+        Campo("Momento",         ev.MomentoEvidencia);
+        Campo("Fecha registro",  ev.FechaRegistro.ToString("dd/MM/yyyy HH:mm"));
+        Campo("Registrado por",  ev.UsuarioNombre);
+
+        __builder.CloseElement();
+
+        __builder.OpenElement(11, "div");
+        __builder.OpenElement(12, "p");
+        __builder.AddAttribute(13, "style", "font-size:0.72rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:4px;");
+        __builder.AddContent(14, "Descripción");
+        __builder.CloseElement();
+        __builder.OpenElement(15, "p");
+        __builder.AddAttribute(16, "style", "font-size:0.9rem; color:#1E293B;");
+        __builder.AddContent(17, ev.Descripcion);
+        __builder.CloseElement();
+        __builder.CloseElement();
+
+        if (!string.IsNullOrEmpty(ev.RutaArchivo) && File.Exists(ev.RutaArchivo))
+        {
+            __builder.OpenElement(18, "div");
+            __builder.OpenElement(19, "button");
+            __builder.AddAttribute(20, "class", "btn btn-outline");
+            __builder.AddAttribute(21, "style", "font-size:0.85rem; display:inline-flex; align-items:center; gap:8px;");
+            __builder.AddAttribute(22, "onclick", EventCallback.Factory.Create(this, () => AbrirArchivo(ev.RutaArchivo)));
+            __builder.AddContent(23, "Abrir archivo");
+            __builder.CloseElement();
+            __builder.OpenElement(24, "p");
+            __builder.AddAttribute(25, "style", "font-size:0.75rem; color:#94A3B8; margin-top:4px;");
+            __builder.AddContent(26, Path.GetFileName(ev.RutaArchivo));
+            __builder.CloseElement();
+            __builder.CloseElement();
+        }
+
+        __builder.CloseElement();
+    };
+
+    private void AbrirArchivo(string ruta)
+    {
+        try { Process.Start(new ProcessStartInfo { FileName = ruta, UseShellExecute = true }); }
+        catch { }
+    }
+}

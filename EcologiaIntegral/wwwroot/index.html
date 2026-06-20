@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ecología Integral — Sistema de Gestión</title>
+    <meta name="description" content="Sistema de registro y seguimiento de necesidades institucionales — PUCE 6to Semestre" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="app.css" rel="stylesheet" />
+</head>
+<body>
+    <div id="app">
+        <div style="
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            height: 100vh;
+            background: #F8FAFC;
+            font-family: 'Inter', sans-serif;
+            color: #64748B;
+            gap: 1rem;
+        ">
+            <div style="
+                width: 48px; height: 48px;
+                border: 4px solid rgba(31,78,121,0.15);
+                border-top-color: #1F4E79;
+                border-radius: 50%;
+                animation: spin .7s linear infinite;
+            "></div>
+            <p style="font-size:.9rem; font-weight: 500;">Iniciando sistema...</p>
+        </div>
+        <style>
+            @keyframes spin { to { transform: rotate(360deg); } }
+        </style>
+    </div>
+    <div id="blazor-error-ui" style="display:none">
+        Error al cargar el componente.
+        <a href="" class="reload">Recargar</a>
+    </div>
+    <script src="_framework/blazor.webview.js" autostart="true"></script>
+</body>
+</html>

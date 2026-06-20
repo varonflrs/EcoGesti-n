@@ -1,0 +1,995 @@
+@inject DatabaseService DbService
+@inject SessionState Session
+
+<!-- Búsqueda de texto libre -->
+<div style="margin-bottom:16px;">
+    <input class="form-control" type="text" placeholder="Buscar por código o título..."
+           style="max-width:420px;"
+           @oninput="OnBusquedaTextoChange" />
+</div>
+
+<!-- Filtros rápidos por estado -->
+<div class="filters-quick-grid" style="margin-bottom:24px;">
+    <div class="filter-quick-card @(_filtroEstado == "" ? "active" : "")" @onclick='() => AplicarFiltroEstado("")'>
+        <span>Todos</span>
+        <span class="count-badge">@_lista.Count</span>
+    </div>
+    <div class="filter-quick-card @(_filtroEstado == "Pendiente" ? "active" : "")" @onclick='() => AplicarFiltroEstado("Pendiente")'>
+        <span>Pendientes</span>
+        <span class="count-badge">@_lista.Count(x => x.Estado == "Pendiente")</span>
+    </div>
+    <div class="filter-quick-card @(_filtroEstado == "En Proceso" ? "active" : "")" @onclick='() => AplicarFiltroEstado("En Proceso")'>
+        <span>En Proceso</span>
+        <span class="count-badge">@_lista.Count(x => x.Estado == "En Proceso")</span>
+    </div>
+    <div class="filter-quick-card @(_filtroEstado == "Resuelto" ? "active" : "")" @onclick='() => AplicarFiltroEstado("Resuelto")'>
+        <span>Resueltos</span>
+        <span class="count-badge">@_lista.Count(x => x.Estado == "Resuelto")</span>
+    </div>
+</div>
+
+<!-- Filtros secundarios -->
+<div class="card" style="margin-bottom:24px; padding:16px 24px;">
+    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+        <select class="form-control" style="max-width:200px;" @onchange="OnFiltroCategoriaChange">
+            <option value="">— Todas las categorías —</option>
+            <option value="Infraestructura">Infraestructura</option>
+            <option value="Mantenimiento">Mantenimiento</option>
+            <option value="Limpieza">Limpieza</option>
+            <option value="Cocina">Cocina</option>
+            <option value="Suministros">Suministros</option>
+            <option value="Otros">Otros</option>
+        </select>
+        <select class="form-control" style="max-width:180px;" @onchange="OnFiltroPrioridadChange">
+            <option value="">— Toda prioridad —</option>
+            <option value="Alta">Alta</option>
+            <option value="Media">Media</option>
+            <option value="Baja">Baja</option>
+        </select>
+        <input class="form-control" type="text" placeholder="Responsable asignado..."
+               style="max-width:220px;" @oninput="OnFiltroResponsableChange" />
+        <button class="btn btn-outline" @onclick="LimpiarFiltros">Limpiar filtros</button>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div style="display:flex; align-items:center; justify-content:center; height:40vh; color:#64748B;">
+        <p>Cargando...</p>
+    </div>
+}
+else if (_lista.Count == 0)
+{
+    <div class="card" style="text-align:center; padding:48px; color:#94A3B8;">
+        <p style="font-size:0.9rem;">No se encontraron requerimientos con los filtros seleccionados.</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-wrapper">
+            <table class="modern-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Título</th>
+                        <th>Categoría</th>
+                        <th>Prioridad</th>
+                        <th>Estado</th>
+                        <th>Creado por</th>
+                        <th>Fecha</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _lista)
+                    {
+                        <tr @onclick="() => Seleccionar(r)" style="cursor:pointer;">
+                            <td><code style="font-size:0.8rem; color:#1F4E79; font-weight:600;">@r.IdRequerimiento</code></td>
+                            <td style="font-weight:500; color:#1E293B;">@r.Titulo</td>
+                            <td><span class="badge" style="background:#f1f5f9; color:#475569;">@r.Categoria</span></td>
+                            <td>
+                                @if (r.Prioridad?.ToLower() == "alta")
+                                { <span class="badge badge-alta">@r.Prioridad</span> }
+                                else if (r.Prioridad?.ToLower() == "media")
+                                { <span class="badge badge-media">@r.Prioridad</span> }
+                                else
+                                { <span class="badge badge-baja">@r.Prioridad</span> }
+                            </td>
+                            <td>
+                                @if (r.Estado == "Pendiente")
+                                { <span class="badge badge-pendiente">@r.Estado</span> }
+                                else if (r.Estado == "En Proceso")
+                                { <span class="badge badge-proceso">@r.Estado</span> }
+                                else
+                                { <span class="badge badge-resuelto">@r.Estado</span> }
+                            </td>
+                            <td style="color:#64748B;">@r.CreadorNombre</td>
+                            <td style="color:#64748B; font-size:0.85rem;">@r.FechaRequerimiento.ToString("dd/MM/yy")</td>
+                            <td>
+                                <button class="btn btn-outline" style="font-size:0.8rem; padding:6px 12px;"
+                                        @onclick:stopPropagation="true" @onclick="() => Seleccionar(r)">
+                                    Ver
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p style="font-size:0.8rem; color:#94A3B8; margin-top:12px; padding:0 4px;">
+            @_lista.Count requerimiento(s) encontrado(s)
+        </p>
+    </div>
+}
+
+<!-- Modal de detalle -->
+@if (_seleccionado != null)
+{
+    <div style="position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.4); backdrop-filter:blur(4px); z-index:500; display:flex; align-items:center; justify-content:center;"
+         @onclick="CerrarModal">
+        <div style="background:white; border-radius:16px; width:90%; max-width:680px; max-height:88vh; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);"
+             @onclick:stopPropagation="true">
+
+            <!-- Header fijo -->
+            <div style="padding:20px 24px; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:flex-start; background:#F8FAFC; flex-shrink:0;">
+                <div>
+                    <h3 style="font-size:1.05rem; font-weight:700; color:#1E293B; margin:0 0 4px 0;">
+                        @(_editandoReq ? "Editando requerimiento" : _seleccionado.Titulo)
+                    </h3>
+                    <code style="font-size:0.78rem; color:#1F4E79;">@_seleccionado.IdRequerimiento</code>
+                </div>
+                <button class="btn btn-outline" style="padding:6px 12px; flex-shrink:0;" @onclick="CerrarModal">✕</button>
+            </div>
+
+            <!-- Barra de acciones del requerimiento (solo en modo lectura) -->
+            @if (!_editandoReq && !_confirmandoEliminar)
+            {
+                <div style="padding:10px 24px; background:#ffffff; border-bottom:1px solid #E2E8F0; display:flex; gap:8px; flex-shrink:0;">
+                    @if (_seleccionado.Estado != "Resuelto" && _seleccionado.Estado != "Cancelado")
+                    {
+                        <button class="btn btn-outline" style="font-size:0.85rem; padding:6px 14px;"
+                                @onclick="IniciarEdicionReq">
+                            Editar
+                        </button>
+                    }
+                    @if (Session.IsAdmin && _seleccionado.Estado == "Pendiente")
+                    {
+                        <button class="btn btn-outline"
+                                style="font-size:0.85rem; padding:6px 14px; border-color:#E53935; color:#E53935;"
+                                @onclick="IniciarEliminar">
+                            Eliminar
+                        </button>
+                    }
+                    @if (_seleccionado.Estado == "Resuelto" || _seleccionado.Estado == "Cancelado")
+                    {
+                        <span style="font-size:0.8rem; color:#94A3B8; align-self:center;">
+                            Solo lectura — estado @_seleccionado.Estado
+                        </span>
+                    }
+                </div>
+            }
+
+            <!-- Contenido scrollable -->
+            <div style="padding:24px; overflow-y:auto; display:flex; flex-direction:column; gap:16px; flex:1;">
+
+                @if (_editandoReq)
+                {
+                    @if (!string.IsNullOrEmpty(_editMsg))
+                    {
+                        <div style="padding:10px 14px; border-radius:6px; font-size:0.85rem;
+                                    background:@(_editOk ? "#e8f5e9" : "#ffebee");
+                                    border-left:4px solid @(_editOk ? "#4CAF50" : "#E53935");
+                                    color:@(_editOk ? "#2e7d32" : "#E53935");">
+                            @_editMsg
+                        </div>
+                    }
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+                        <div class="form-group" style="grid-column:span 2; margin-bottom:0;">
+                            <label class="form-label">Título <span style="color:#E53935;">*</span></label>
+                            <input class="form-control" type="text" @bind="_editTitulo" />
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Categoría <span style="color:#E53935;">*</span></label>
+                            <select class="form-control" @bind="_editCategoria">
+                                <option value="Infraestructura">Infraestructura</option>
+                                <option value="Mantenimiento">Mantenimiento</option>
+                                <option value="Limpieza">Limpieza</option>
+                                <option value="Cocina">Cocina</option>
+                                <option value="Suministros">Suministros</option>
+                                <option value="Otros">Otros</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Prioridad <span style="color:#E53935;">*</span></label>
+                            <select class="form-control" @bind="_editPrioridad">
+                                <option value="Alta">Alta</option>
+                                <option value="Media">Media</option>
+                                <option value="Baja">Baja</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="grid-column:span 2; margin-bottom:0;">
+                            <label class="form-label">Ubicación</label>
+                            <input class="form-control" type="text" @bind="_editUbicacion" />
+                        </div>
+                        <div class="form-group" style="grid-column:span 2; margin-bottom:0;">
+                            <label class="form-label">Descripción <span style="color:#E53935;">*</span></label>
+                            <textarea class="form-control" rows="4" @bind="_editDescripcion" style="resize:vertical;"></textarea>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+                        <button class="btn btn-outline" @onclick="CancelarEdicionReq">Cancelar</button>
+                        <button class="btn btn-primary" @onclick="GuardarEdicionReq">Guardar cambios</button>
+                    </div>
+                }
+                else if (_confirmandoEliminar)
+                {
+                    <div style="padding:24px 20px; background:#fff8f8; border-radius:10px; border:1px solid #fecaca; display:flex; flex-direction:column; gap:16px; align-items:center; text-align:center;">
+                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#E53935" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="8" x2="12" y2="12"/>
+                            <line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                        <div>
+                            <p style="font-weight:700; color:#1E293B; font-size:0.95rem; margin-bottom:6px;">
+                                ¿Confirma que desea eliminar este requerimiento?
+                            </p>
+                            <p style="font-size:0.85rem; color:#64748B;">
+                                <strong>@_seleccionado.IdRequerimiento</strong> — @_seleccionado.Titulo
+                            </p>
+                            <p style="font-size:0.82rem; color:#E53935; margin-top:8px;">
+                                Se eliminarán también las evidencias asociadas. Esta acción no se puede deshacer.
+                            </p>
+                        </div>
+                        @if (!string.IsNullOrEmpty(_deleteMsg))
+                        {
+                            <div style="padding:10px 14px; border-radius:6px; font-size:0.83rem; background:#ffebee; border-left:4px solid #E53935; color:#E53935; width:100%; text-align:left;">
+                                @_deleteMsg
+                            </div>
+                        }
+                        <div style="display:flex; gap:10px;">
+                            <button class="btn btn-outline" @onclick="CancelarEliminar">Cancelar</button>
+                            <button class="btn btn-primary" style="background:#E53935; border-color:#E53935;"
+                                    @onclick="ConfirmarEliminar">
+                                Sí, eliminar
+                            </button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <!-- Vista de solo lectura -->
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        @if (_seleccionado.Prioridad?.ToLower() == "alta")
+                        { <span class="badge badge-alta">@_seleccionado.Prioridad</span> }
+                        else if (_seleccionado.Prioridad?.ToLower() == "media")
+                        { <span class="badge badge-media">@_seleccionado.Prioridad</span> }
+                        else
+                        { <span class="badge badge-baja">@_seleccionado.Prioridad</span> }
+
+                        @if (_seleccionado.Estado == "Pendiente")
+                        { <span class="badge badge-pendiente">@_seleccionado.Estado</span> }
+                        else if (_seleccionado.Estado == "En Proceso")
+                        { <span class="badge badge-proceso">@_seleccionado.Estado</span> }
+                        else
+                        { <span class="badge badge-resuelto">@_seleccionado.Estado</span> }
+
+                        <span class="badge" style="background:#f1f5f9; color:#475569;">@_seleccionado.Categoria</span>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; background:#F8FAFC; padding:16px; border-radius:10px; border:1px solid #E2E8F0;">
+                        <div>
+                            <p style="font-size:0.75rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:4px;">ID</p>
+                            <p style="font-weight:700; color:#1F4E79;">@_seleccionado.IdRequerimiento</p>
+                        </div>
+                        <div>
+                            <p style="font-size:0.75rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:4px;">Ubicación</p>
+                            <p style="font-weight:600; color:#1E293B;">@_seleccionado.Ubicacion</p>
+                        </div>
+                        <div>
+                            <p style="font-size:0.75rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:4px;">Registrado por</p>
+                            <p style="font-weight:600; color:#1E293B;">@_seleccionado.CreadorNombre</p>
+                        </div>
+                        <div>
+                            <p style="font-size:0.75rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:4px;">Fecha</p>
+                            <p style="font-weight:600; color:#1E293B;">@_seleccionado.FechaRequerimiento.ToString("dd/MM/yyyy HH:mm")</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <p style="font-size:0.75rem; color:#94A3B8; font-weight:600; text-transform:uppercase; margin-bottom:8px;">Descripción</p>
+                        <p style="font-size:0.9rem; color:#475569; line-height:1.6;">@_seleccionado.Descripcion</p>
+                    </div>
+
+                    @if (_seguimientos.Count > 0)
+                    {
+                        <div>
+                            <p style="font-size:0.85rem; font-weight:700; color:#1F4E79; text-transform:uppercase; border-left:3px solid #1F4E79; padding-left:8px; margin-bottom:12px;">Historial de Seguimiento</p>
+                            <div class="timeline" style="margin-left:12px;">
+                                @foreach (var s in _seguimientos)
+                                {
+                                    <div class="timeline-item completed">
+                                        <div class="timeline-dot"></div>
+                                        <div class="timeline-content">
+                                            <strong style="font-size:0.9rem;">@s.AsignadoNombre</strong>
+                                            <span class="badge badge-proceso" style="margin-left:8px;">@s.EstadoAsignacion</span>
+                                            <p class="timeline-desc">@s.Observacion</p>
+                                            <span class="timeline-time">@s.FechaAsignacion.ToString("dd/MM/yyyy HH:mm")</span>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <!-- ── Evidencias (F3) ─────────────────────────────────────── -->
+                    <div>
+                        <p style="font-size:0.85rem; font-weight:700; color:#1F4E79; text-transform:uppercase; border-left:3px solid #1F4E79; padding-left:8px; margin-bottom:12px;">
+                            Evidencias @(_evidencias.Count > 0 ? $"({_evidencias.Count})" : "")
+                        </p>
+
+                        @if (!string.IsNullOrEmpty(_evDeleteSuccessMsg))
+                        {
+                            <div style="padding:8px 12px; border-radius:6px; font-size:0.83rem; margin-bottom:10px;
+                                        background:#e8f5e9; border-left:3px solid #4CAF50; color:#2e7d32;">
+                                @_evDeleteSuccessMsg
+                            </div>
+                        }
+
+                        @if (_evidencias.Count > 0)
+                        {
+                            <!-- F3.4: Filtros cliente-side -->
+                            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+                                <select class="form-control" style="max-width:160px; font-size:0.83rem;"
+                                        @onchange='e => _filtroEvidenciaTipo = e.Value?.ToString() ?? ""'>
+                                    <option value="">— Todos los tipos —</option>
+                                    <option value="Foto">Foto</option>
+                                    <option value="Documento">Documento</option>
+                                </select>
+                                <input class="form-control" type="text" placeholder="Filtrar por usuario..."
+                                       style="max-width:200px; font-size:0.83rem;"
+                                       @oninput='e => _filtroEvidenciaUsuario = e.Value?.ToString() ?? ""' />
+                            </div>
+
+                            @if (!EvidenciasFiltradas.Any())
+                            {
+                                <p style="font-size:0.85rem; color:#94A3B8; margin-bottom:12px;">No hay evidencias con los filtros seleccionados.</p>
+                            }
+                            else
+                            {
+                                @foreach (var ev in EvidenciasFiltradas)
+                                {
+                                    <div style="padding:12px 14px; background:#F8FAFC; border-radius:8px; border:1px solid #E2E8F0; margin-bottom:8px;">
+
+                                        <!-- Cabecera de la evidencia -->
+                                        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:6px;">
+                                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                                <span class="badge" style="background:#eff6ff; color:#1F4E79; font-size:0.75rem;">@ev.TipoEvidencia</span>
+                                                <span class="badge" style="background:#f1f5f9; color:#475569; font-size:0.75rem;">@ev.MomentoEvidencia</span>
+                                            </div>
+                                            @if (Session.IsAdmin && _evidenciaEditandoId != ev.IdEvidencia && _evidenciaEliminandoId != ev.IdEvidencia)
+                                            {
+                                                <div style="display:flex; gap:4px; flex-shrink:0;">
+                                                    <button class="btn btn-outline"
+                                                            style="font-size:0.75rem; padding:3px 8px;"
+                                                            @onclick="() => IniciarEditEvidencia(ev)">
+                                                        Editar
+                                                    </button>
+                                                    @if (_seleccionado.Estado != "Resuelto" && _seleccionado.Estado != "Cancelado")
+                                                    {
+                                                        <button class="btn btn-outline"
+                                                                style="font-size:0.75rem; padding:3px 8px; border-color:#E53935; color:#E53935;"
+                                                                @onclick="() => IniciarDeleteEvidencia(ev.IdEvidencia)">
+                                                            Eliminar
+                                                        </button>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+
+                                        <!-- Contenido según estado -->
+                                        @if (_evidenciaEditandoId == ev.IdEvidencia)
+                                        {
+                                            @if (!string.IsNullOrEmpty(_evEditMsg))
+                                            {
+                                                <div style="padding:8px 12px; border-radius:6px; font-size:0.82rem; margin-bottom:8px;
+                                                            background:@(_evEditMsgOk ? "#e8f5e9" : "#ffebee");
+                                                            border-left:3px solid @(_evEditMsgOk ? "#4CAF50" : "#E53935");
+                                                            color:@(_evEditMsgOk ? "#2e7d32" : "#E53935");">
+                                                    @_evEditMsg
+                                                </div>
+                                            }
+                                            <div class="form-group" style="margin-bottom:8px;">
+                                                <label class="form-label" style="font-size:0.8rem;">Descripción</label>
+                                                <input class="form-control" type="text" @bind="_evidenciaEditDesc" />
+                                            </div>
+                                            <div style="display:flex; gap:6px; justify-content:flex-end;">
+                                                <button class="btn btn-outline" style="font-size:0.8rem; padding:4px 10px;"
+                                                        @onclick="CancelarEditEvidencia">Cancelar</button>
+                                                <button class="btn btn-primary" style="font-size:0.8rem; padding:4px 10px;"
+                                                        @onclick="() => GuardarEditEvidencia(ev.IdEvidencia)">Guardar</button>
+                                            </div>
+                                        }
+                                        else if (_evidenciaEliminandoId == ev.IdEvidencia)
+                                        {
+                                            <div style="padding:10px 12px; background:#fff8f8; border-radius:6px; border:1px solid #fecaca;">
+                                                <p style="font-size:0.85rem; font-weight:600; color:#E53935; margin-bottom:8px;">
+                                                    ¿Eliminar esta evidencia? Esta acción no se puede deshacer.
+                                                </p>
+                                                @if (!string.IsNullOrEmpty(_evDeleteMsg))
+                                                {
+                                                    <div style="padding:6px 10px; border-radius:4px; font-size:0.8rem; background:#ffebee; border-left:3px solid #E53935; color:#E53935; margin-bottom:8px;">
+                                                        @_evDeleteMsg
+                                                    </div>
+                                                }
+                                                <div style="display:flex; gap:6px; justify-content:flex-end;">
+                                                    <button class="btn btn-outline" style="font-size:0.8rem; padding:4px 10px;"
+                                                            @onclick="CancelarDeleteEvidencia">Cancelar</button>
+                                                    <button class="btn btn-primary"
+                                                            style="font-size:0.8rem; padding:4px 10px; background:#E53935; border-color:#E53935;"
+                                                            @onclick="() => ConfirmarDeleteEvidencia(ev.IdEvidencia)">
+                                                        Confirmar eliminación
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <p style="font-weight:600; font-size:0.88rem; color:#1E293B; margin-bottom:2px;">@ev.Descripcion</p>
+                                            <p style="font-size:0.78rem; color:#94A3B8;">@ev.UsuarioNombre · @ev.FechaRegistro.ToString("dd/MM/yy HH:mm")</p>
+                                        }
+                                    </div>
+                                }
+                            }
+                        }
+                        else
+                        {
+                            <p style="font-size:0.85rem; color:#94A3B8; margin-bottom:12px;">No hay evidencias registradas para este requerimiento.</p>
+                        }
+
+                        <!-- F3.1: Formulario agregar evidencia -->
+                        @if (_mostrarFormEvidencia)
+                        {
+                            <div style="padding:16px; background:#f0f7ff; border-radius:10px; border:1px solid #bfdbfe; margin-top:4px;">
+                                <p style="font-size:0.88rem; font-weight:700; color:#1F4E79; margin-bottom:12px;">Nueva evidencia</p>
+
+                                @if (!string.IsNullOrEmpty(_evMsg))
+                                {
+                                    <div style="padding:8px 12px; border-radius:6px; font-size:0.83rem; margin-bottom:10px;
+                                                background:@(_evMsgOk ? "#e8f5e9" : "#ffebee");
+                                                border-left:3px solid @(_evMsgOk ? "#4CAF50" : "#E53935");
+                                                color:@(_evMsgOk ? "#2e7d32" : "#E53935");">
+                                        @_evMsg
+                                    </div>
+                                }
+
+                                <div class="form-group" style="margin-bottom:10px;">
+                                    <label class="form-label" style="font-size:0.83rem;">Archivo <span style="color:#E53935;">*</span></label>
+                                    @if (!string.IsNullOrEmpty(_evArchivoSeleccionado))
+                                    {
+                                        <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:white; border-radius:6px; border:1px solid #E2E8F0;">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4CAF50" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                                            <span style="font-size:0.83rem; color:#1E293B; flex:1;">@System.IO.Path.GetFileName(_evArchivoSeleccionado)</span>
+                                            <button class="btn btn-outline" style="font-size:0.75rem; padding:2px 8px;"
+                                                    @onclick="LimpiarArchivoEvidencia">Quitar</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div>
+                                            <button class="btn btn-outline" style="font-size:0.83rem; padding:6px 14px;"
+                                                    @onclick="TriggerFileInputEvidencia">
+                                                Seleccionar archivo...
+                                            </button>
+                                            <span style="font-size:0.78rem; color:#94A3B8; margin-left:8px;">JPG, PNG o PDF — máx. 10 MB</span>
+                                        </div>
+                                    }
+                                </div>
+
+                                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label class="form-label" style="font-size:0.83rem;">Tipo</label>
+                                        <select class="form-control" @bind="_evTipo">
+                                            <option value="Foto">Foto</option>
+                                            <option value="Documento">Documento</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label class="form-label" style="font-size:0.83rem;">Momento</label>
+                                        <select class="form-control" @bind="_evMomento">
+                                            <option value="Inicial">Inicial</option>
+                                            <option value="Posterior">Posterior</option>
+                                            <option value="Cierre">Cierre</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="form-group" style="margin-bottom:12px;">
+                                    <label class="form-label" style="font-size:0.83rem;">Descripción</label>
+                                    <input class="form-control" type="text" placeholder="Descripción breve..."
+                                           @bind="_evDescripcion" />
+                                </div>
+
+                                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                                    <button class="btn btn-outline" style="font-size:0.85rem;"
+                                            @onclick="CancelarFormEvidencia">Cancelar</button>
+                                    <button class="btn btn-primary" style="font-size:0.85rem;"
+                                            @onclick="GuardarNuevaEvidencia">Guardar evidencia</button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <button class="btn btn-outline" style="font-size:0.83rem; padding:6px 14px; margin-top:4px;"
+                                    @onclick="MostrarFormEvidencia">
+                                + Agregar evidencia
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Requerimiento> _lista = new();
+    private Requerimiento? _seleccionado = null;
+    private List<Seguimiento> _seguimientos = new();
+    private List<Evidencia> _evidencias = new();
+    private bool _loading = true;
+
+    // ── Filtros de la lista ──────────────────────────────────────────────────
+    private string _filtroEstado      = "";
+    private string _filtroCategoria   = "";
+    private string _filtroPrioridad   = "";
+    private string _busquedaTexto     = "";
+    private string _filtroResponsable = "";
+
+    // ── Estado del modal (requerimiento) ────────────────────────────────────
+    private bool _editandoReq        = false;
+    private bool _confirmandoEliminar = false;
+    private string _editTitulo = "", _editDescripcion = "", _editCategoria = "",
+                   _editPrioridad = "", _editUbicacion = "";
+    private string _editMsg = "";
+    private bool _editOk = false;
+    private string _deleteMsg = "";
+
+    // ── Estado de evidencias ─────────────────────────────────────────────────
+    private string _filtroEvidenciaTipo    = "";
+    private string _filtroEvidenciaUsuario = "";
+    private string? _evidenciaEditandoId  = null;
+    private string  _evidenciaEditDesc    = "";
+    private string? _evidenciaEliminandoId = null;
+    private bool   _mostrarFormEvidencia  = false;
+    private string _evArchivoSeleccionado = "";
+    private string _evTipo     = "Foto";
+    private string _evMomento  = "Posterior";
+    private string _evDescripcion = "";
+    private string _evMsg     = "";
+    private bool   _evMsgOk   = false;
+    private string _evEditMsg  = "";
+    private bool   _evEditMsgOk = false;
+    private string _evDeleteMsg        = "";
+    private string _evDeleteSuccessMsg = "";
+
+    private IEnumerable<Evidencia> EvidenciasFiltradas =>
+        _evidencias.Where(e =>
+            (string.IsNullOrEmpty(_filtroEvidenciaTipo) || e.TipoEvidencia == _filtroEvidenciaTipo) &&
+            (string.IsNullOrWhiteSpace(_filtroEvidenciaUsuario) ||
+             e.UsuarioNombre.Contains(_filtroEvidenciaUsuario, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        _loading = true;
+        StateHasChanged();
+        _lista = await DbService.GetAllRequerimientosAsync(
+            _filtroEstado, _filtroCategoria, _filtroPrioridad,
+            _busquedaTexto, _filtroResponsable);
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task Seleccionar(Requerimiento r)
+    {
+        _seleccionado        = r;
+        _editandoReq         = false;
+        _confirmandoEliminar = false;
+        _editMsg             = "";
+        _deleteMsg           = "";
+        ResetEvidenciaState();
+        _seguimientos = await DbService.GetSeguimientosByRequerimientoAsync(r.IdRequerimiento);
+        _evidencias   = await DbService.GetEvidenciasByRequerimientoAsync(r.IdRequerimiento);
+        StateHasChanged();
+    }
+
+    private void CerrarModal()
+    {
+        _seleccionado        = null;
+        _editandoReq         = false;
+        _confirmandoEliminar = false;
+        ResetEvidenciaState();
+        StateHasChanged();
+    }
+
+    private void ResetEvidenciaState()
+    {
+        _filtroEvidenciaTipo    = "";
+        _filtroEvidenciaUsuario = "";
+        _evidenciaEditandoId   = null;
+        _evidenciaEditDesc     = "";
+        _evidenciaEliminandoId = null;
+        _mostrarFormEvidencia  = false;
+        _evArchivoSeleccionado = "";
+        _evMsg    = "";
+        _evEditMsg         = "";
+        _evDeleteMsg        = "";
+        _evDeleteSuccessMsg = "";
+    }
+
+    // ── Filtros de la lista ──────────────────────────────────────────────────
+    private async Task AplicarFiltroEstado(string estado)
+    {
+        _filtroEstado = estado;
+        await Cargar();
+    }
+
+    private async Task OnFiltroCategoriaChange(ChangeEventArgs e)
+    {
+        _filtroCategoria = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task OnFiltroPrioridadChange(ChangeEventArgs e)
+    {
+        _filtroPrioridad = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task OnBusquedaTextoChange(ChangeEventArgs e)
+    {
+        _busquedaTexto = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task OnFiltroResponsableChange(ChangeEventArgs e)
+    {
+        _filtroResponsable = e.Value?.ToString() ?? "";
+        await Cargar();
+    }
+
+    private async Task LimpiarFiltros()
+    {
+        _filtroEstado     = "";
+        _filtroCategoria  = "";
+        _filtroPrioridad  = "";
+        _busquedaTexto    = "";
+        _filtroResponsable = "";
+        await Cargar();
+    }
+
+    // ── F2.2 Editar requerimiento ────────────────────────────────────────────
+    private void IniciarEdicionReq()
+    {
+        if (_seleccionado == null) return;
+        _editTitulo      = _seleccionado.Titulo;
+        _editDescripcion = _seleccionado.Descripcion;
+        _editCategoria   = _seleccionado.Categoria;
+        _editPrioridad   = _seleccionado.Prioridad ?? "Media";
+        _editUbicacion   = _seleccionado.Ubicacion ?? "";
+        _editMsg         = "";
+        _editOk          = false;
+        _editandoReq     = true;
+        StateHasChanged();
+    }
+
+    private void CancelarEdicionReq()
+    {
+        _editandoReq = false;
+        _editMsg     = "";
+        StateHasChanged();
+    }
+
+    private async Task GuardarEdicionReq()
+    {
+        _editMsg = "";
+        if (string.IsNullOrWhiteSpace(_editTitulo) || string.IsNullOrWhiteSpace(_editDescripcion) ||
+            string.IsNullOrWhiteSpace(_editCategoria) || string.IsNullOrWhiteSpace(_editPrioridad))
+        {
+            _editMsg = "Título, descripción, categoría y prioridad son obligatorios.";
+            _editOk  = false;
+            return;
+        }
+        try
+        {
+            var actualizado = new Requerimiento
+            {
+                IdRequerimiento = _seleccionado!.IdRequerimiento,
+                Titulo          = _editTitulo.Trim(),
+                Descripcion     = _editDescripcion.Trim(),
+                Categoria       = _editCategoria,
+                Prioridad       = _editPrioridad,
+                Ubicacion       = _editUbicacion.Trim()
+            };
+            bool ok = await DbService.UpdateRequerimientoAsync(actualizado);
+            if (ok)
+            {
+                _editMsg = "Requerimiento actualizado correctamente.";
+                _editOk  = true;
+                _seleccionado = await DbService.GetRequerimientoByIdAsync(_seleccionado.IdRequerimiento);
+                await Task.Delay(800);
+                _editandoReq = false;
+                await Cargar();
+            }
+        }
+        catch (Exception ex)
+        {
+            _editMsg = $"Error: {ex.Message}";
+            _editOk  = false;
+        }
+    }
+
+    // ── F2.3 Eliminar requerimiento ──────────────────────────────────────────
+    private void IniciarEliminar()
+    {
+        _deleteMsg           = "";
+        _confirmandoEliminar = true;
+        StateHasChanged();
+    }
+
+    private void CancelarEliminar()
+    {
+        _confirmandoEliminar = false;
+        _deleteMsg           = "";
+        StateHasChanged();
+    }
+
+    private async Task ConfirmarEliminar()
+    {
+        _deleteMsg = "";
+        try
+        {
+            await DbService.DeleteRequerimientoAsync(_seleccionado!.IdRequerimiento);
+            _seleccionado        = null;
+            _confirmandoEliminar = false;
+            await Cargar();
+        }
+        catch (InvalidOperationException iex)
+        {
+            _deleteMsg = iex.Message;
+        }
+        catch (Exception ex)
+        {
+            _deleteMsg = $"Error: {ex.Message}";
+        }
+    }
+
+    // ── F3.1 Agregar evidencia ───────────────────────────────────────────────
+    private void MostrarFormEvidencia()
+    {
+        _mostrarFormEvidencia  = true;
+        _evArchivoSeleccionado = "";
+        _evTipo     = "Foto";
+        _evMomento  = "Posterior";
+        _evDescripcion = "";
+        _evMsg      = "";
+        _evMsgOk    = false;
+        StateHasChanged();
+    }
+
+    private void CancelarFormEvidencia()
+    {
+        _mostrarFormEvidencia = false;
+        _evMsg = "";
+        StateHasChanged();
+    }
+
+    private void LimpiarArchivoEvidencia()
+    {
+        _evArchivoSeleccionado = "";
+        StateHasChanged();
+    }
+
+    private static readonly string[] _formatosPermitidos = { ".jpg", ".jpeg", ".png", ".pdf" };
+
+    private async Task TriggerFileInputEvidencia()
+    {
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title  = "Seleccionar evidencia",
+                Filter = "Imágenes y Documentos|*.jpg;*.jpeg;*.png;*.pdf|Imágenes|*.jpg;*.jpeg;*.png|Todos|*.*",
+                Multiselect = false
+            };
+            if (dialog.ShowDialog() == true)
+            {
+                // E2: validación de formato en código (independiente del filtro del diálogo)
+                var ext = System.IO.Path.GetExtension(dialog.FileName).ToLower();
+                if (!_formatosPermitidos.Contains(ext))
+                {
+                    _evMsg   = "El archivo debe ser JPG, PNG o formato permitido.";
+                    _evMsgOk = false;
+                    StateHasChanged();
+                    return;
+                }
+
+                // E3: validación de tamaño
+                var info = new System.IO.FileInfo(dialog.FileName);
+                if (info.Length > 10 * 1024 * 1024)
+                {
+                    _evMsg   = "La imagen supera el tamaño máximo permitido.";
+                    _evMsgOk = false;
+                }
+                else
+                {
+                    _evArchivoSeleccionado = dialog.FileName;
+                    _evTipo  = (ext == ".jpg" || ext == ".jpeg" || ext == ".png") ? "Foto" : "Documento";
+                    _evMsg   = "";
+                }
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task GuardarNuevaEvidencia()
+    {
+        _evMsg = "";
+
+        // E4: verificar que hay un requerimiento seleccionado
+        if (_seleccionado is null)
+        {
+            _evMsg   = "No se puede asociar la evidencia al requerimiento.";
+            _evMsgOk = false;
+            return;
+        }
+        if (string.IsNullOrEmpty(_evArchivoSeleccionado))
+        {
+            _evMsg   = "Seleccione un archivo antes de guardar.";
+            _evMsgOk = false;
+            return;
+        }
+        try
+        {
+            var ev = new Evidencia
+            {
+                IdEvidencia     = "EVI" + DateTime.Now.ToString("yyMMddHHmmss"),
+                IdRequerimiento = _seleccionado.IdRequerimiento,
+                TipoEvidencia   = _evTipo,
+                Descripcion     = string.IsNullOrWhiteSpace(_evDescripcion) ? "Sin descripción" : _evDescripcion.Trim(),
+                MomentoEvidencia = _evMomento,
+                IdUsuario       = Session.UsuarioActual!.IdUsuario
+            };
+            await DbService.SaveEvidenciaAsync(ev, _evArchivoSeleccionado);
+            _evMsg              = "Evidencia guardada correctamente.";
+            _evMsgOk            = true;
+            _mostrarFormEvidencia = false;
+            _evidencias = await DbService.GetEvidenciasByRequerimientoAsync(_seleccionado.IdRequerimiento);
+            StateHasChanged();
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: error de conexión con la base de datos
+            _evMsg   = "Consultar con el administrador del sistema.";
+            _evMsgOk = false;
+        }
+        catch (Exception ex)
+        {
+            _evMsg   = $"Error: {ex.Message}";
+            _evMsgOk = false;
+        }
+    }
+
+    // ── F3.2 Editar descripción de evidencia ─────────────────────────────────
+    private void IniciarEditEvidencia(Evidencia ev)
+    {
+        _evidenciaEditandoId   = ev.IdEvidencia;
+        _evidenciaEditDesc     = ev.Descripcion;
+        _evidenciaEliminandoId = null;
+        _evEditMsg             = "";
+        StateHasChanged();
+    }
+
+    private void CancelarEditEvidencia()
+    {
+        _evidenciaEditandoId = null;
+        _evEditMsg           = "";
+        StateHasChanged();
+    }
+
+    private async Task GuardarEditEvidencia(string idEvidencia)
+    {
+        _evEditMsg = "";
+
+        // E3: campo obligatorio vacío
+        if (string.IsNullOrWhiteSpace(_evidenciaEditDesc))
+        {
+            _evEditMsg = "Complete la información requerida.";
+            return;
+        }
+
+        try
+        {
+            bool ok = await DbService.UpdateEvidenciaAsync(idEvidencia, _evidenciaEditDesc.Trim());
+            if (ok)
+            {
+                // Paso 10: confirmar modificación exitosa
+                _evEditMsg        = "Evidencia modificada exitosamente.";
+                _evEditMsgOk      = true;
+                _evidenciaEditandoId = null;
+                _evidencias = await DbService.GetEvidenciasByRequerimientoAsync(_seleccionado!.IdRequerimiento);
+                StateHasChanged();
+                await Task.Delay(2000);
+                _evEditMsg = "";
+                StateHasChanged();
+            }
+            else
+            {
+                // E2: evidencia no encontrada
+                _evEditMsg   = "No se encontró la evidencia.";
+                _evEditMsgOk = false;
+            }
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: sin conexión a la base de datos
+            _evEditMsg   = "Consultar con el administrador del sistema.";
+            _evEditMsgOk = false;
+        }
+        catch (Exception ex)
+        {
+            _evEditMsg   = $"Error: {ex.Message}";
+            _evEditMsgOk = false;
+        }
+    }
+
+    // ── F3.3 Eliminar evidencia ───────────────────────────────────────────────
+    private void IniciarDeleteEvidencia(string idEvidencia)
+    {
+        _evidenciaEliminandoId = idEvidencia;
+        _evidenciaEditandoId   = null;
+        _evDeleteMsg           = "";
+        StateHasChanged();
+    }
+
+    private void CancelarDeleteEvidencia()
+    {
+        _evidenciaEliminandoId = null;
+        _evDeleteMsg           = "";
+        StateHasChanged();
+    }
+
+    private async Task ConfirmarDeleteEvidencia(string idEvidencia)
+    {
+        _evDeleteMsg        = "";
+        _evDeleteSuccessMsg = "";
+        try
+        {
+            await DbService.DeleteEvidenciaAsync(idEvidencia);
+            _evidenciaEliminandoId = null;
+            _evidencias = await DbService.GetEvidenciasByRequerimientoAsync(_seleccionado!.IdRequerimiento);
+            // Paso 8: confirmar eliminación exitosa
+            _evDeleteSuccessMsg = "Evidencia eliminada correctamente.";
+            StateHasChanged();
+            await Task.Delay(2500);
+            _evDeleteSuccessMsg = "";
+            StateHasChanged();
+        }
+        catch (InvalidOperationException iex)
+        {
+            // E2: evidencia no encontrada / E3: requerimiento cerrado
+            _evDeleteMsg = iex.Message;
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            // E1: sin conexión a la base de datos
+            _evDeleteMsg = "Consultar con el administrador del sistema.";
+        }
+        catch (Exception ex)
+        {
+            _evDeleteMsg = $"Error: {ex.Message}";
+        }
+    }
+}
